@@ -6,15 +6,16 @@ The prototype runs on one computer and stores client accounts, floor plans, room
 
 ## Start the MVP
 
-Install **Node.js 24 or later**, clone the repository, and start the server:
+Install **Node.js 24 or later**, clone the repository, install dependencies, and start the server:
 
 ```bash
 git clone https://github.com/sidharthkammili/Sixth-Sense-Detection.git
 cd Sixth-Sense-Detection
+npm install
 npm start
 ```
 
-Open **http://127.0.0.1:8080** and create your first client account. Choose your own password of at least 12 characters. There are no default passwords or external package dependencies, so `npm install` is not required.
+Open **http://127.0.0.1:8080** and create your first client account. Choose your own password of at least 12 characters.
 
 The first workspace includes six editable sample rooms and 15 days of synthetic readings. Click **Advance demo** on Overview to generate another sample snapshot; the second advance simulates occupancy in a restricted room. Select **Physical sensors** or **Isaac Sim** to view those feeds separately. Without incoming readings, these views show unknown occupancy.
 

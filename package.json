@@ -4,7 +4,9 @@
   "private": true,
   "description": "Local occupancy monitoring dashboard for the Sixth Sense Detection capstone.",
   "type": "module",
-  "engines": { "node": ">=24.0.0" },
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "start": "node server/index.mjs",
     "dev": "node --watch server/index.mjs",
@@ -13,5 +15,8 @@
     "create-client": "node scripts/create-client.mjs",
     "sensor-key": "node scripts/sensor-key.mjs",
     "simulate": "node scripts/simulate.mjs"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
   }
 }
