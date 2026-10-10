@@ -1,7 +1,7 @@
 // validateReading pulled directly from original Node API, may need to be updated.
 import { requireValue } from './requireValue.mjs';
 
-function validateReading(body, clientId, db) {
+export function validateReading(body, clientId, db) {
     const r = {
         event_id: text(body.event_id, 'event_id'), 
         room_id: text(body.room_id, 'room_id'), 
