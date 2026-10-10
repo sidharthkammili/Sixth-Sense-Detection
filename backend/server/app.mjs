@@ -56,8 +56,7 @@ export function createApplication({
   app.use('/api', sessionRouter);
   app.use('/api', telemetryRouter);
 
-  // All routes mounted here require a valid session.
-  app.use('/api', authenticate);
+  app.use('/api', authenticate); // Routers created after this use authentication middleware on all endpoints
 
   app.use('/api', buildingsRouter);
   app.use('/api', roomsRouter);
@@ -66,6 +65,7 @@ export function createApplication({
   app.use('/api', alertsRouter);
   app.use('/api', demoRouter);
 
+  // Serve static client
   app.use(express.static(resolve(root, 'frontend/public'), {
     index: 'index.html',
     dotfiles: 'ignore',
