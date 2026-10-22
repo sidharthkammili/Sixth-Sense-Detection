@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth.mjs';
-import { requireValue } from '../services/requireValue.mjs';
+import { requireValue, text } from '../services/requireValue.mjs';
+import { verifyPassword } from '../store.mjs';
 import { createClient } from '../store.mjs';
 
 const router = Router();
@@ -13,9 +14,8 @@ function sessionHeaders(userId) {
   }
 
 router.get('/session', (req, res) => {
-    const error = Error("Not implemented");
-    error.status = 501
-    throw error
+    // Not needed because authentication is handled through authenticate middleware
+    return res.status(200).json({ user: req.user, csrf: req.csrf, setup_required: false, demo_enabled: demoEnabled });
 })
 
 router.post('/setup', (req, res) => {
@@ -32,23 +32,83 @@ router.post('/setup', (req, res) => {
     const created = createClient(db, { email: b.email, password: b.password, name: text(b.name, 'name'), buildingName: text(b.building_name || 'Sample building', 'building_name'), demo: demoEnabled });
     const session = sessionHeaders(created.userId);
     const user = db.prepare('SELECT * FROM users WHERE id=?').get(created.userId);
-    
-    res.status = 201
-    res.json = { user: userPublic(user), csrf: session.csrf }
-    res.header = session.headers
+
+    return res.status(201).header(session.headers).json({ 
+        user: userPublic(user), 
+        csrf: session.csrf 
+    });
 })
 
-router.post('/login', (req, res) => {
-    const error = Error("Not implemented");
-    error.status = 501
-    throw error
-})
+router.post('/login', async (req, res) => {
+  const b = req.body ?? {};
+
+  const email = text(b.email, 'email', 254).toLowerCase();
+
+  requireValue(
+    typeof b.password === 'string' && b.password.length <= 256,
+    'Invalid credentials.',
+    401
+  );
+
+  const attemptKey = `${req.socket.remoteAddress}:${email}`;
+  const prior = loginAttempts.get(attemptKey);
+
+  const attempt =
+    prior && Date.now() - prior.start < 900_000
+      ? prior
+      : { count: 0, start: Date.now() };
+
+  requireValue(
+    attempt.count < 10,
+    'Too many attempts. Try again in 15 minutes.',
+    429
+  );
+
+  attempt.count++;
+  loginAttempts.set(attemptKey, attempt);
+
+  if (loginAttempts.size > 1000) {
+    for (const [key, value] of loginAttempts) {
+      if (Date.now() - value.start >= 900_000) {
+        loginAttempts.delete(key);
+      }
+    }
+  }
+
+  const user = db.prepare(`
+    SELECT id, email, password_hash
+    FROM users
+    WHERE email = ?
+  `).get(email);
+
+  requireValue(
+    user && verifyPassword(b.password, user.password_hash),
+    'Email or password is incorrect.',
+    401
+  );
+
+  loginAttempts.delete(attemptKey);
+
+  const session = sessionHeaders(user.id);
+
+  res.set(session.headers);
+
+  return res.status(200).json({
+    user: userPublic(user),
+    csrf: session.csrf,
+  });
+});
 
 // Require authentication middleware on this endpoint because session must exist to log out
 router.post('/logout', authenticate, (req, res) => { 
-    const error = Error("Not implemented");
-    error.status = 501
-    throw error
+    const cookie = req.headers.cookie.split(';').map(s => s.trim()).find(s => s.startsWith('ssd_session=')).slice(12);
+
+    db.prepare(`DELETE 
+        FROM sessions 
+        WHERE token_hash=?`
+    ).run(hash(cookie));
+
+    return res.status(200).headers( { 'Set-Cookie': 'ssd_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' } ).json({ signed_out: true});
 })
 
 export default router
