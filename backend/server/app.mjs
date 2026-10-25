@@ -30,6 +30,7 @@ export function createApplication({
 
   // Shared configuration for routes and middleware.
   app.locals.db = db;
+  app.locals.loginAttempts = new Map();
   app.locals.demoEnabled = demoEnabled;
   app.locals.secureCookies = secureCookies;
 
