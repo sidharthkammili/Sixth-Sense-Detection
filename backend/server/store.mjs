@@ -27,13 +27,17 @@ export function openStore(directory) {
     CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), csrf TEXT NOT NULL, expires_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS buildings (id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES clients(id), name TEXT NOT NULL, plan BLOB, plan_type TEXT);
     CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, building_id TEXT NOT NULL REFERENCES buildings(id), name TEXT NOT NULL, capacity INTEGER NOT NULL, restricted INTEGER NOT NULL DEFAULT 0, x REAL NOT NULL, y REAL NOT NULL, width REAL NOT NULL, height REAL NOT NULL);
-    CREATE TABLE IF NOT EXISTS sensors (id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id), name TEXT NOT NULL, type TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS sensors (id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id), name TEXT NOT NULL, type TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, rotation REAL NOT NULL DEFAULT 0 CHECK(rotation >= 0 AND rotation < 360));
     CREATE TABLE IF NOT EXISTS readings (id INTEGER PRIMARY KEY, client_id TEXT NOT NULL REFERENCES clients(id), event_id TEXT NOT NULL, room_id TEXT NOT NULL REFERENCES rooms(id), sensor_id TEXT NOT NULL, source TEXT NOT NULL, captured_at TEXT NOT NULL, received_at TEXT NOT NULL, present INTEGER NOT NULL, count INTEGER, confidence REAL, calibrated INTEGER NOT NULL DEFAULT 0, lower_count INTEGER, upper_count INTEGER, positions TEXT NOT NULL DEFAULT '[]', duration_seconds INTEGER NOT NULL DEFAULT 0, event_type TEXT NOT NULL DEFAULT 'reading', UNIQUE(client_id, source, event_id));
     CREATE INDEX IF NOT EXISTS idx_readings_room_source_time ON readings(room_id, source, captured_at);
     CREATE TABLE IF NOT EXISTS alerts (id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id), source TEXT NOT NULL, detected_at TEXT NOT NULL, captured_at TEXT NOT NULL, acknowledged_at TEXT, message TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS idx_alerts_room_time ON alerts(room_id, detected_at);
     PRAGMA optimize;
   `);
+  // CREATE TABLE IF NOT EXISTS does not update an existing database.
+  if (!db.prepare('PRAGMA table_info(sensors)').all().some(column => column.name === 'rotation')) {
+    db.exec('ALTER TABLE sensors ADD COLUMN rotation REAL NOT NULL DEFAULT 0 CHECK(rotation >= 0 AND rotation < 360)');
+  }
   return db;
 }
 
@@ -71,7 +75,7 @@ export function seedBuilding(db, clientId, buildingId) {
   for (const [name, capacity, restricted, x, y, width, height, initial] of definitions) {
     const id = randomUUID(), sensorId = randomUUID();
     db.prepare('INSERT INTO rooms VALUES (?,?,?,?,?,?,?,?,?)').run(id, buildingId, name, capacity, restricted, x, y, width, height);
-    db.prepare('INSERT INTO sensors VALUES (?,?,?,?,?,?)').run(sensorId, id, `${name} sensor`, 'fused', 0.5, 0.15);
+    db.prepare('INSERT INTO sensors (id,room_id,name,type,x,y) VALUES (?,?,?,?,?,?)').run(sensorId, id, `${name} sensor`, 'fused', 0.5, 0.15);
     for (let day = 15; day >= 1; day--) {
       for (let hour = 0; hour < 24; hour++) {
         const at = new Date(instant - day * 86_400_000);

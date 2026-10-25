@@ -1,8 +1,11 @@
 import { Router } from 'express';
+import { now } from '../store.mjs';
+import { requireValue } from '../services/requireValue.mjs';
 
 const router = Router();
 
 router.patch('/alerts/:id', (req, res) => {
+    const db = req.app.locals.db;
     const alert = db.prepare(`
     SELECT alerts.id
     FROM alerts

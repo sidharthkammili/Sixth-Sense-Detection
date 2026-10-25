@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { hash, insertReading } from '../store.mjs';
-import { requireValue } from '../services/requireValue.mjs';
+import { requireValue, text, normalized } from '../services/requireValue.mjs';
 
 const router = Router();
 

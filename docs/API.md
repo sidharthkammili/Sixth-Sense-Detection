@@ -75,3 +75,14 @@ Older packets are retained for history but do not replace the latest room snapsh
 Room geometry uses building-local normalized coordinates: `x`, `y`, `width`, `height` are between 0 and 1; rooms must remain inside the floor plan and be at least 0.05 wide and tall. Room capacity is a positive integer. Sensor coordinates are room-local.
 
 Current values are classified stale after **60 seconds** from capture. Historical heatmaps describe observed periods rather than claiming continuous coverage. The dashboard exposes observed minutes so later views can show coverage explicitly.
+
+
+## Sensor pose contract
+
+`POST /api/sensors` requires `room_id`, `name`, `type`, `x`, `y`, and `rotation`.
+`PATCH /api/sensors/:id` requires the complete editable pose: `x`, `y`, and `rotation`.
+`x` and `y` are room-local fractions in `[0, 1]`; `rotation` is a finite JSON number in `[0, 360)` degrees. Numeric strings, null, missing rotation, negative values, and 360 or greater return 422. Decimal headings are supported. This is an absolute heading, clockwise from up: 0 up, 90 right, 180 down, 270 left, matching Sensor_Hub yaw on its map.
+
+Sensor creation, numerical pose editing, and drag-to-move all send a numeric rotation. Dragging preserves the existing heading. The arrow rotates inside the marker so positioning is unchanged. `GET /api/rooms` includes the saved rotation in each sensor. Existing six-column databases are migrated on startup, retaining all records and assigning existing markers the documented default heading of 0 degrees. This default is a layout value, not a claim of calibrated hardware orientation.
+
+These changes cover dashboard configuration and persistence. They do not add the Sensor_Hub configuration/telemetry bridge or change its yaw validation.

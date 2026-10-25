@@ -31,6 +31,7 @@ export function createApplication({
   // Shared configuration for routes and middleware.
   app.locals.db = db;
   app.locals.loginAttempts = new Map();
+  app.locals.demoSteps = new Map();
   app.locals.demoEnabled = demoEnabled;
   app.locals.secureCookies = secureCookies;
 
@@ -48,7 +49,32 @@ export function createApplication({
     next();
   });
 
+  app.use((req, res, next) => {
+    if (req.get('origin') && !['GET', 'HEAD'].includes(req.method)) {
+      try {
+        if (new URL(req.get('origin')).host !== req.get('host')) {
+          const error = new Error('Cross-origin requests are not allowed.');
+          error.status = 403;
+          return next(error);
+        }
+      } catch {
+        const error = new Error('Invalid Origin header.');
+        error.status = 400;
+        return next(error);
+      }
+    }
+    next();
+  });
+
   app.use(express.json({ limit: '7500000' }));
+  app.use((req, res, next) => {
+    if (req.body !== undefined && (!req.body || typeof req.body !== 'object' || Array.isArray(req.body))) {
+      const error = new Error('A JSON object is required.');
+      error.status = 400;
+      return next(error);
+    }
+    next();
+  });
 
   app.get('/api/health', (req, res) => {
     res.json({ status: 'ok' });

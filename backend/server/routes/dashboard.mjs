@@ -72,6 +72,7 @@ router.get('/dashboard', (req, res) => {
 
 
 router.get('/floor-plan', (req, res) => {
+  const db = req.app.locals.db;
   const building = buildingFor(
     req.query.building_id,
     req.user,
@@ -114,7 +115,7 @@ router.post('/floor-plan', (req, res) => {
   const valid =
     b.type === 'image/png'
       ? file.subarray(0, 8).equals(
-          Buffer.from([137, 80, 71, 78, 13, 10, 26, 10])
+          Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
         )
       : file[0] === 255 &&
         file[1] === 216 &&

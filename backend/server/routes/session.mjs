@@ -24,7 +24,7 @@ router.get('/session', optionalAuthenticate, (req, res) => {
         .get();
 
     return res.status(200).json({
-        user: userPublic(req.user),
+        user: req.user ? userPublic(req.user) : null,
         csrf: req.csrf,
         setup_required: setupRequired,
         demo_enabled: req.app.locals.demoEnabled
@@ -91,7 +91,7 @@ router.post('/login', async (req, res) => {
   }
 
   const user = db.prepare(`
-    SELECT id, email, password_hash
+    SELECT id, client_id, name, email, password_hash
     FROM users
     WHERE email = ?
   `).get(email);
@@ -115,7 +115,8 @@ router.post('/login', async (req, res) => {
 });
 
 // Require authentication middleware on this endpoint because session must exist to log out
-router.post('/logout', authenticate, (req, res) => { 
+router.post('/logout', authenticate, (req, res) => {
+    const db = req.app.locals.db;
     const cookie = req.headers.cookie.split(';').map(s => s.trim()).find(s => s.startsWith('ssd_session=')).slice(12);
 
     db.prepare(`DELETE 
@@ -123,7 +124,7 @@ router.post('/logout', authenticate, (req, res) => {
         WHERE token_hash=?`
     ).run(hash(cookie));
 
-    return res.status(200).headers( { 'Set-Cookie': 'ssd_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' } ).json({ signed_out: true});
+    return res.status(200).set( { 'Set-Cookie': 'ssd_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' } ).json({ signed_out: true});
 })
 
 export default router

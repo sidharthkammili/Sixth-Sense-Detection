@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApplication } from '../server/index.mjs';
+import { createServer } from 'node:http';
+import { createApplication } from '../server/app.mjs';
 import { createClient, insertReading } from '../server/store.mjs';
 
 test('API preserves authentication, ownership, alerts, telemetry, and saved configuration', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'sixth-sense-test-'));
-  const { server, db } = createApplication({ dataDir: directory });
+  const { app, db } = createApplication({ dataDir: directory });
+  const server = createServer(app);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const request = async (path, { method = 'GET', body, cookie, csrf, sensorKey, origin } = {}) => {
@@ -54,7 +56,7 @@ test('API preserves authentication, ownership, alerts, telemetry, and saved conf
       assert.equal(result.status, 201);
       const roomId = result.data.room.id;
       assert.equal((await request(`/api/rooms/${roomId}`, { method: 'PATCH', cookie, csrf, body: { ...result.data.room, x: 0.4 } })).status, 200);
-      const sensor = await request('/api/sensors', { method: 'POST', cookie, csrf, body: { room_id: roomId, name: 'Thermal marker', type: 'thermal', x: 0.4, y: 0.6 } });
+      const sensor = await request('/api/sensors', { method: 'POST', cookie, csrf, body: { room_id: roomId, name: 'Thermal marker', type: 'thermal', x: 0.4, y: 0.6, rotation: 0 } });
       assert.equal(sensor.status, 201);
       const stored = (await request(`/api/rooms?building_id=${building.id}`, { cookie })).data.rooms.find(r => r.id === roomId);
       assert.equal(stored.x, 0.4); assert.equal(stored.restricted, true); assert.equal(stored.sensors[0].x, 0.4);
