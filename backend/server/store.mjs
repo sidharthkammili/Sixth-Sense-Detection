@@ -20,19 +20,95 @@ export function openStore(directory) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(directory, 'sixth-sense.sqlite'));
   db.exec(`
-    PRAGMA journal_mode=WAL;
-    PRAGMA foreign_keys=ON;
-    CREATE TABLE IF NOT EXISTS clients (id TEXT PRIMARY KEY, name TEXT NOT NULL, sensor_key_hash TEXT NOT NULL UNIQUE);
-    CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES clients(id), name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), csrf TEXT NOT NULL, expires_at INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS buildings (id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES clients(id), name TEXT NOT NULL, plan BLOB, plan_type TEXT);
-    CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, building_id TEXT NOT NULL REFERENCES buildings(id), name TEXT NOT NULL, capacity INTEGER NOT NULL, restricted INTEGER NOT NULL DEFAULT 0, x REAL NOT NULL, y REAL NOT NULL, width REAL NOT NULL, height REAL NOT NULL);
-    CREATE TABLE IF NOT EXISTS sensors (id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id), name TEXT NOT NULL, type TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL);
-    CREATE TABLE IF NOT EXISTS readings (id INTEGER PRIMARY KEY, client_id TEXT NOT NULL REFERENCES clients(id), event_id TEXT NOT NULL, room_id TEXT NOT NULL REFERENCES rooms(id), sensor_id TEXT NOT NULL, source TEXT NOT NULL, captured_at TEXT NOT NULL, received_at TEXT NOT NULL, present INTEGER NOT NULL, count INTEGER, confidence REAL, calibrated INTEGER NOT NULL DEFAULT 0, lower_count INTEGER, upper_count INTEGER, positions TEXT NOT NULL DEFAULT '[]', duration_seconds INTEGER NOT NULL DEFAULT 0, event_type TEXT NOT NULL DEFAULT 'reading', UNIQUE(client_id, source, event_id));
-    CREATE INDEX IF NOT EXISTS idx_readings_room_source_time ON readings(room_id, source, captured_at);
-    CREATE TABLE IF NOT EXISTS alerts (id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id), source TEXT NOT NULL, detected_at TEXT NOT NULL, captured_at TEXT NOT NULL, acknowledged_at TEXT, message TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS idx_alerts_room_time ON alerts(room_id, detected_at);
-    PRAGMA optimize;
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS buildings (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        plan BLOB,
+        plan_type TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS rooms (
+        id TEXT PRIMARY KEY,
+        building_id TEXT NOT NULL REFERENCES buildings(id),
+        name TEXT NOT NULL,
+        capacity INTEGER NOT NULL,
+        restricted INTEGER NOT NULL DEFAULT 0,
+        x REAL NOT NULL,
+        y REAL NOT NULL,
+        width REAL NOT NULL,
+        height REAL NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS clusters (
+        id TEXT PRIMARY KEY,
+        room_id TEXT NOT NULL REFERENCES rooms(id),
+        name TEXT NOT NULL,
+        credential_hash TEXT NOT NULL UNIQUE,
+        enabled INTEGER NOT NULL DEFAULT 1
+            CHECK (enabled IN (0, 1))
+    );
+
+    CREATE TABLE IF NOT EXISTS sensors (
+        id TEXT PRIMARY KEY,
+        cluster_id TEXT NOT NULL REFERENCES clusters(id),
+        name TEXT NOT NULL,
+        type TEXT NOT NULL
+            CHECK (type IN ('mmwave', 'husky', 'thermal')),
+        x REAL NOT NULL,
+        y REAL NOT NULL,
+        rotation REAL NOT NULL,
+        UNIQUE (cluster_id, type)
+    );
+
+    CREATE TABLE IF NOT EXISTS cluster_telemetry (
+        id INTEGER PRIMARY KEY,
+        cluster_id TEXT NOT NULL REFERENCES clusters(id),
+        captured_at TEXT NOT NULL,
+        received_at TEXT NOT NULL,
+        awake INTEGER NOT NULL CHECK (awake IN (0, 1)),
+        payload TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_cluster_telemetry_cluster_time
+        ON cluster_telemetry(cluster_id, captured_at);
+
+    CREATE TABLE IF NOT EXISTS readings (
+        id INTEGER PRIMARY KEY,
+        cluster_id TEXT NOT NULL REFERENCES clusters(id),
+        room_id TEXT NOT NULL REFERENCES rooms(id),
+        sensor_id TEXT NOT NULL REFERENCES sensors(id),
+        source TEXT NOT NULL,
+        captured_at TEXT NOT NULL,
+        received_at TEXT NOT NULL,
+        present INTEGER NOT NULL,
+        count INTEGER,
+        confidence REAL,
+        calibrated INTEGER NOT NULL DEFAULT 0,
+        lower_count INTEGER,
+        upper_count INTEGER,
+        positions TEXT NOT NULL DEFAULT '[]',
+        duration_seconds INTEGER NOT NULL DEFAULT 0,
+        event_type TEXT NOT NULL DEFAULT 'reading',
+        UNIQUE (cluster_id, source, event_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_readings_room_source_time
+        ON readings(room_id, source, captured_at);
+
+    CREATE TABLE IF NOT EXISTS alerts (
+        id TEXT PRIMARY KEY,
+        room_id TEXT NOT NULL REFERENCES rooms(id),
+        source TEXT NOT NULL,
+        detected_at TEXT NOT NULL,
+        captured_at TEXT NOT NULL,
+        acknowledged_at TEXT,
+        message TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_alerts_room_time
+        ON alerts(room_id, detected_at);
   `);
   return db;
 }
