@@ -1,35 +1,49 @@
 import { Router } from 'express';
-import { authenticate } from '../middleware/auth.mjs';
+import { authenticate, optionalAuthenticate } from '../middleware/auth.mjs';
 import { requireValue, text } from '../services/requireValue.mjs';
-import { verifyPassword } from '../store.mjs';
+import { verifyPassword, hash } from '../store.mjs';
 import { createClient } from '../store.mjs';
+import { randomBytes } from 'node:crypto';
 
 const router = Router();
 
-function sessionHeaders(userId) {
+const userPublic = user => ({ id: user.id, name: user.name, email: user.email, client_id: user.client_id });
+
+function sessionHeaders(userId, secureCookies, db) {
     db.prepare('DELETE FROM sessions WHERE expires_at<?').run(Date.now());
     const token = randomBytes(32).toString('base64url'), csrf = randomBytes(24).toString('base64url');
     db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run(hash(token), userId, csrf, Date.now() + 8 * 3_600_000);
     return { csrf, headers: { 'Set-Cookie': `ssd_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800${secureCookies ? '; Secure' : ''}` } };
   }
 
-router.get('/session', (req, res) => {
-    return res.status(200).json({ user: req.user, csrf: req.csrf, setup_required: false, demo_enabled: req.app.locals.demoEnabled });
-})
+router.get('/session', optionalAuthenticate, (req, res) => {
+    const db = req.app.locals.db;
+
+    const setupRequired = !db
+        .prepare('SELECT id FROM users LIMIT 1')
+        .get();
+
+    return res.status(200).json({
+        user: userPublic(req.user),
+        csrf: req.csrf,
+        setup_required: setupRequired,
+        demo_enabled: req.app.locals.demoEnabled
+    });
+});
 
 router.post('/setup', (req, res) => {
     const db = req.app.locals.db;
 
     requireValue(!db.prepare('SELECT id FROM users LIMIT 1').get(), 'Initial setup is already complete.', 409);
-    const b = req.json();
+    const b = req.body;
 
     // Recheck after awaiting the body so concurrent setup requests cannot both create accounts.
     requireValue(!db.prepare('SELECT id FROM users LIMIT 1').get(), 'Initial setup is already complete.', 409);
     requireValue(typeof b.password === 'string' && b.password.length >= 12 && b.password.length <= 256, 'Use a password between 12 and 256 characters.');
     requireValue(typeof b.email === 'string' && b.email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email), 'Enter a valid email address.');
 
-    const created = createClient(db, { email: b.email, password: b.password, name: text(b.name, 'name'), buildingName: text(b.building_name || 'Sample building', 'building_name'), demo: demoEnabled });
-    const session = sessionHeaders(created.userId);
+    const created = createClient(db, { email: b.email, password: b.password, name: text(b.name, 'name'), buildingName: text(b.building_name || 'Sample building', 'building_name'), demo: req.app.locals.demoEnabled });
+    const session = sessionHeaders(created.userId, req.app.locals.secureCookies, db);
     const user = db.prepare('SELECT * FROM users WHERE id=?').get(created.userId);
 
     return res.status(201).header(session.headers).json({ 
@@ -39,6 +53,8 @@ router.post('/setup', (req, res) => {
 })
 
 router.post('/login', async (req, res) => {
+  const loginAttempts = req.app.locals.loginAttempts;
+  const db = req.app.locals.db;
   const b = req.body ?? {};
 
   const email = text(b.email, 'email', 254).toLowerCase();
@@ -88,7 +104,7 @@ router.post('/login', async (req, res) => {
 
   loginAttempts.delete(attemptKey);
 
-  const session = sessionHeaders(user.id);
+  const session = sessionHeaders(user.id, req.app.locals.secureCookies, db);
 
   res.set(session.headers);
 
