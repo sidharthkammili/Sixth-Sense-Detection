@@ -50,7 +50,7 @@ router.patch('/sensors/:id', (req, res) => {
     const b = req.json();
     const sensor = db.prepare('SELECT sensors.* FROM sensors JOIN rooms ON rooms.id=sensors.room_id JOIN buildings ON buildings.id=rooms.building_id WHERE sensors.id=? AND buildings.client_id=?').get(path.split('/').pop(), user.client_id);
     requireValue(sensor, 'Sensor not found.', 404);
-    db.prepare('UPDATE sensors SET x=?,y=? WHERE id=?').run(normalized(b.x, 'x'), normalized(b.y, 'y'), sensor.id);
+    db.prepare('UPDATE sensors SET x=?,y=?,rotation=? WHERE id=?').run(normalized(b.x, 'x'), normalized(b.y, 'y'), b.rotation, sensor.id);
 
     res.status = 200;
     res.json({ saved: true });
