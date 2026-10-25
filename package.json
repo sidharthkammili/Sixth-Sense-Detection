@@ -18,5 +18,18 @@
   },
   "dependencies": {
     "express": "^5.3.0"
+  },
+  "workspaces": [
+    "backend",
+    "frontend",
+    "common/contracts"
+  ],
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

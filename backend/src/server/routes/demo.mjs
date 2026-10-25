@@ -36,8 +36,7 @@ router.post('/demo/step', (req, res) => {
         insertReading(db, user.client_id, { event_id: randomUUID(), room_id: room.id, sensor_id: room.sensor_id, source: 'demo', captured_at: now(), present: count > 0, count, confidence: 0.82, calibrated: false, lower_count: Math.max(0, count - 2), upper_count: count + 2, positions, duration_seconds: 5, event_type: 'reading' });
     }
 
-    res.status = 200;
-    res.json({ advanced: true });
+    return res.status(200).json({ advanced: true });
 })
 
 export default router
