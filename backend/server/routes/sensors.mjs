@@ -14,13 +14,31 @@ function normalized(value, name) {
     return value;
 }
 
+function rotation(value) {
+    requireValue(typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 360, `rotation must be between 0 and 360 degrees.`);
+}
+
 router.post('/sensors', (req, res) => {
     const db = req.app.locals.db;
     const user = req.user;
-    const b = req.json(), room = roomFor(db, b.room_id, user);
+    const b = req.json();
+    const room = roomFor(db, b.room_id, user);
+
+    // Check sensor type
     requireValue(['presence', 'thermal', 'optical', 'fused'].includes(b.type), 'Select a supported sensor type.');
+    rotation(b.rotation);
+
     const id = randomUUID();
-    db.prepare('INSERT INTO sensors VALUES (?,?,?,?,?,?)').run(id, room.id, text(b.name, 'name'), b.type, normalized(b.x, 'x'), normalized(b.y, 'y'));
+    db.prepare(`
+        INSERT INTO sensors 
+        VALUES (?,?,?,?,?,?,?)`)
+        .run(id, 
+            room.id, 
+            text(b.name, 'name'), 
+            b.type, 
+            normalized(b.x, 'x'), 
+            normalized(b.y, 'y'),
+            b.rotation);
     
     res.status = 201;
     res.json( { sensor: db.prepare('SELECT * FROM sensors WHERE id=?').get(id) });
