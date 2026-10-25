@@ -14,7 +14,7 @@ function sessionHeaders(userId) {
   }
 
 router.get('/session', (req, res) => {
-    return res.status(200).json({ user: req.user, csrf: req.csrf, setup_required: false, demo_enabled: demoEnabled });
+    return res.status(200).json({ user: req.user, csrf: req.csrf, setup_required: false, demo_enabled: req.app.locals.demoEnabled });
 })
 
 router.post('/setup', (req, res) => {
