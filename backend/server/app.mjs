@@ -2,6 +2,7 @@ import express from 'express';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
+import { existsSync } from 'node:fs';
 
 import { openStore } from './store.mjs';
 
@@ -17,7 +18,7 @@ import demoRouter from './routes/demo.mjs';
 import { authenticate } from './middleware/auth.mjs';
 import { errorHandler } from './middleware/error-handler.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 export function createApplication({
   dataDir = resolve(root, process.env.SSD_DATA_DIR || 'data'),

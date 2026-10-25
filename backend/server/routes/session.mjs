@@ -14,7 +14,6 @@ function sessionHeaders(userId) {
   }
 
 router.get('/session', (req, res) => {
-    // Not needed because authentication is handled through authenticate middleware
     return res.status(200).json({ user: req.user, csrf: req.csrf, setup_required: false, demo_enabled: demoEnabled });
 })
 
