@@ -389,7 +389,7 @@ router.post('/clusters', authenticate, (req, res, next) => {
  *
  * Update the room, sensor types, or both.
  */
-router.patch('/:id', authenticate, (req, res, next) => {
+router.patch('/clusters/:id', authenticate, (req, res, next) => {
     try {
         const db = req.app.locals.db;
         const userId = req.user.id;
