@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { hash } from '../store.mjs';
 
 function findSession(req) {
@@ -14,7 +15,12 @@ function findSession(req) {
     }
 
     return db.prepare(`
-        SELECT sessions.csrf, sessions.expires_at, users.*
+        SELECT
+            sessions.user_id,
+            sessions.csrf,
+            sessions.expires_at,
+            users.name,
+            users.email
         FROM sessions
         JOIN users ON users.id = sessions.user_id
         WHERE sessions.token_hash = ?
@@ -22,11 +28,30 @@ function findSession(req) {
     `).get(hash(cookie), Date.now()) ?? null;
 }
 
+function safeEqual(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string') {
+        return false;
+    }
+
+    const left = Buffer.from(a);
+    const right = Buffer.from(b);
+
+    return left.length === right.length &&
+        timingSafeEqual(left, right);
+}
+
 export function optionalAuthenticate(req, res, next) {
     try {
         const session = findSession(req);
 
-        req.user = session;
+        req.user = session
+            ? {
+                id: session.user_id,
+                name: session.name,
+                email: session.email,
+            }
+            : null;
+
         req.csrf = session?.csrf ?? null;
 
         return next();
@@ -48,8 +73,8 @@ export function authenticate(req, res, next) {
         }
 
         if (
-            !['GET', 'HEAD'].includes(req.method) &&
-            req.get('x-csrf-token') !== session.csrf
+            !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
+            !safeEqual(req.get('x-csrf-token'), session.csrf)
         ) {
             const error = new Error(
                 'Refresh the page and try again.'
@@ -58,8 +83,53 @@ export function authenticate(req, res, next) {
             throw error;
         }
 
-        req.user = session;
+        req.user = {
+            id: session.user_id,
+            name: session.name,
+            email: session.email,
+        };
+
         req.csrf = session.csrf;
+
+        return next();
+    } catch (error) {
+        return next(error);
+    }
+}
+
+export function authenticateCluster(req, res, next) {
+    try {
+        const db = req.app.locals.db;
+        const credential = req.get('x-cluster-key');
+
+        if (
+            typeof credential !== 'string' ||
+            credential.length === 0 ||
+            credential.length > 200
+        ) {
+            const error = new Error(
+                'Invalid cluster credentials.'
+            );
+            error.status = 401;
+            throw error;
+        }
+
+        const cluster = db.prepare(`
+            SELECT id, cluster_identifier, room_id
+            FROM clusters
+            WHERE credential_hash = ?
+              AND enabled = 1
+        `).get(hash(credential));
+
+        if (!cluster) {
+            const error = new Error(
+                'Invalid cluster credentials.'
+            );
+            error.status = 401;
+            throw error;
+        }
+
+        req.cluster = cluster;
 
         return next();
     } catch (error) {

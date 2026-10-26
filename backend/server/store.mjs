@@ -20,116 +20,164 @@ export function openStore(directory) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(directory, 'sixth-sense.sqlite'));
   db.exec(`
-    PRAGMA foreign_keys = ON;
+    PRAGMA journal_mode=WAL;
+    PRAGMA foreign_keys=ON;
 
+    -- Clients and authentication
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL
+    );
+
+    CREATE TABLE user_buildings (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      building_id TEXT NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,
+      role TEXT NOT NULL DEFAULT 'owner'
+          CHECK (role IN ('owner', 'admin', 'viewer')),
+      PRIMARY KEY (user_id, building_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      csrf TEXT NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+
+    -- Physical building hierarchy
     CREATE TABLE IF NOT EXISTS buildings (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        plan BLOB,
-        plan_type TEXT
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      plan BLOB,
+      plan_type TEXT
     );
 
     CREATE TABLE IF NOT EXISTS rooms (
-        id TEXT PRIMARY KEY,
-        building_id TEXT NOT NULL REFERENCES buildings(id),
-        name TEXT NOT NULL,
-        capacity INTEGER NOT NULL,
-        restricted INTEGER NOT NULL DEFAULT 0,
-        x REAL NOT NULL,
-        y REAL NOT NULL,
-        width REAL NOT NULL,
-        height REAL NOT NULL
+      id TEXT PRIMARY KEY,
+      building_id TEXT NOT NULL REFERENCES buildings(id),
+      name TEXT NOT NULL,
+      capacity INTEGER NOT NULL,
+      restricted INTEGER NOT NULL DEFAULT 0,
+      x REAL NOT NULL,
+      y REAL NOT NULL,
+      width REAL NOT NULL,
+      height REAL NOT NULL
     );
 
+    -- Physical hardware clusters
     CREATE TABLE IF NOT EXISTS clusters (
-        id TEXT PRIMARY KEY,
-        room_id TEXT NOT NULL REFERENCES rooms(id),
-        name TEXT NOT NULL,
-        credential_hash TEXT NOT NULL UNIQUE,
-        enabled INTEGER NOT NULL DEFAULT 1
-            CHECK (enabled IN (0, 1))
+      id TEXT PRIMARY KEY,
+      cluster_identifier TEXT NOT NULL UNIQUE,
+      room_id TEXT NOT NULL REFERENCES rooms(id)
     );
 
+    -- Individual sensors installed on each cluster
     CREATE TABLE IF NOT EXISTS sensors (
-        id TEXT PRIMARY KEY,
-        cluster_id TEXT NOT NULL REFERENCES clusters(id),
-        name TEXT NOT NULL,
-        type TEXT NOT NULL
-            CHECK (type IN ('mmwave', 'husky', 'thermal')),
-        x REAL NOT NULL,
-        y REAL NOT NULL,
-        rotation REAL NOT NULL,
-        UNIQUE (cluster_id, type)
+      id TEXT PRIMARY KEY,
+      cluster_id TEXT NOT NULL REFERENCES clusters(id),
+      name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      x REAL NOT NULL,
+      y REAL NOT NULL,
+      rotation REAL NOT NULL,
+
+      UNIQUE(cluster_id, type)
     );
 
+    -- Raw telemetry snapshots received from clusters
     CREATE TABLE IF NOT EXISTS cluster_telemetry (
-        id INTEGER PRIMARY KEY,
-        cluster_id TEXT NOT NULL REFERENCES clusters(id),
-        captured_at TEXT NOT NULL,
-        received_at TEXT NOT NULL,
-        awake INTEGER NOT NULL CHECK (awake IN (0, 1)),
-        payload TEXT NOT NULL
+      id INTEGER PRIMARY KEY,
+      cluster_id TEXT NOT NULL REFERENCES clusters(id),
+      captured_at TEXT NOT NULL,
+      received_at TEXT NOT NULL,
+      awake INTEGER NOT NULL CHECK (awake IN (0, 1)),
+      payload TEXT NOT NULL
     );
 
-    CREATE INDEX IF NOT EXISTS idx_cluster_telemetry_cluster_time
-        ON cluster_telemetry(cluster_id, captured_at);
+    CREATE INDEX IF NOT EXISTS
+      idx_cluster_telemetry_cluster_time
+    ON cluster_telemetry(cluster_id, captured_at);
 
-    CREATE TABLE IF NOT EXISTS readings (
+    -- Normalized readings and derived events
+      CREATE TABLE readings (
         id INTEGER PRIMARY KEY,
-        cluster_id TEXT NOT NULL REFERENCES clusters(id),
+        cluster_id TEXT REFERENCES clusters(id),
+        event_id TEXT NOT NULL,
         room_id TEXT NOT NULL REFERENCES rooms(id),
-        sensor_id TEXT NOT NULL REFERENCES sensors(id),
+        sensor_id TEXT REFERENCES sensors(id),
         source TEXT NOT NULL,
         captured_at TEXT NOT NULL,
         received_at TEXT NOT NULL,
         present INTEGER NOT NULL,
         count INTEGER,
         confidence REAL,
-        calibrated INTEGER NOT NULL DEFAULT 0,
         lower_count INTEGER,
         upper_count INTEGER,
         positions TEXT NOT NULL DEFAULT '[]',
         duration_seconds INTEGER NOT NULL DEFAULT 0,
-        event_type TEXT NOT NULL DEFAULT 'reading',
-        UNIQUE (cluster_id, source, event_id)
-    );
+        event_type TEXT NOT NULL DEFAULT 'reading'
+      );
 
-    CREATE INDEX IF NOT EXISTS idx_readings_room_source_time
-        ON readings(room_id, source, captured_at);
+    CREATE INDEX IF NOT EXISTS
+      idx_readings_room_source_time
+    ON readings(room_id, source, captured_at);
 
+    -- Alerts
     CREATE TABLE IF NOT EXISTS alerts (
-        id TEXT PRIMARY KEY,
-        room_id TEXT NOT NULL REFERENCES rooms(id),
-        source TEXT NOT NULL,
-        detected_at TEXT NOT NULL,
-        captured_at TEXT NOT NULL,
-        acknowledged_at TEXT,
-        message TEXT NOT NULL
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL REFERENCES rooms(id),
+      source TEXT NOT NULL,
+      detected_at TEXT NOT NULL,
+      captured_at TEXT NOT NULL,
+      acknowledged_at TEXT,
+      message TEXT NOT NULL
     );
 
-    CREATE INDEX IF NOT EXISTS idx_alerts_room_time
-        ON alerts(room_id, detected_at);
+    CREATE INDEX IF NOT EXISTS
+      idx_alerts_room_time
+    ON alerts(room_id, detected_at);
+
+    PRAGMA optimize;
   `);
   return db;
 }
 
-export function createClient(db, { email, password, name, buildingName = 'Sample building', demo = true }) {
-  if (typeof password !== 'string' || password.length < 12 || password.length > 256) throw new Error('Use a password between 12 and 256 characters.');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email ?? '')) throw new Error('Enter a valid email address.');
+export function createUser(db, { email, password, name }) {
+  if (typeof password !== 'string' ||
+      password.length < 12 ||
+      password.length > 256) {
+    throw new Error(
+      'Use a password between 12 and 256 characters.'
+    );
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email ?? '')) {
+    throw new Error('Enter a valid email address.');
+  }
+
+  if (typeof name !== 'string' || !name.trim()) {
+    throw new Error('Enter a name.');
+  }
+
   email = email.trim().toLowerCase();
-  if (db.prepare('SELECT id FROM users WHERE email=?').get(email)) throw new Error('An account with that email already exists.');
-  const clientId = randomUUID(), userId = randomUUID(), buildingId = randomUUID();
-  const key = randomBytes(32).toString('base64url');
-  const savedHash = passwordHash(password);
-  db.exec('BEGIN');
-  try {
-    db.prepare('INSERT INTO clients VALUES (?,?,?)').run(clientId, name, hash(key));
-    db.prepare('INSERT INTO users VALUES (?,?,?,?,?)').run(userId, clientId, name, email, savedHash);
-    db.prepare('INSERT INTO buildings (id,client_id,name) VALUES (?,?,?)').run(buildingId, clientId, buildingName);
-    if (demo) seedBuilding(db, clientId, buildingId);
-    db.exec('COMMIT');
-  } catch (error) { db.exec('ROLLBACK'); throw error; }
-  return { userId, clientId, buildingId, sensorKey: key };
+  name = name.trim();
+
+  if (db.prepare('SELECT id FROM users WHERE email = ?')
+      .get(email)) {
+    throw new Error('An account with that email already exists.');
+  }
+
+  const userId = randomUUID();
+  const savedPasswordHash = passwordHash(password);
+
+  db.prepare(`
+    INSERT INTO users (id, name, email, password_hash)
+    VALUES (?, ?, ?, ?)
+  `).run(userId, name, email, savedPasswordHash);
+
+  return { userId };
 }
 
 export function seedBuilding(db, clientId, buildingId) {
