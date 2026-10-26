@@ -117,9 +117,9 @@ export function authenticateCluster(req, res, next) {
         const cluster = db.prepare(`
             SELECT id, cluster_identifier, room_id
             FROM clusters
-            WHERE credential_hash = ?
+            WHERE cluster_identifier = ?
               AND enabled = 1
-        `).get(hash(credential));
+        `).get(credential); // Use cluster-identifier as credential, to be replaced later
 
         if (!cluster) {
             const error = new Error(

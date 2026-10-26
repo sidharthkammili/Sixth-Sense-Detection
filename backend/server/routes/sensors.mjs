@@ -74,7 +74,7 @@ function sensorType(value) {
     return value;
 }
 
-// Find a sensor belonging to the authenticated user's client.
+// Find a sensor belonging to the authenticated user.
 function sensorFor(db, id, user) {
     const sensor = db.prepare(`
         SELECT sensors.*

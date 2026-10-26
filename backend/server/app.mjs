@@ -14,6 +14,7 @@ import sensorsRouter from './routes/sensors.mjs';
 import dashboardRouter from './routes/dashboard.mjs';
 import alertsRouter from './routes/alerts.mjs';
 import demoRouter from './routes/demo.mjs';
+import clusterRouter from './routes/clusters.mjs';
 
 import { authenticate } from './middleware/auth.mjs';
 import { errorHandler } from './middleware/error-handler.mjs';
@@ -66,6 +67,7 @@ export function createApplication({
   app.use('/api', dashboardRouter);
   app.use('/api', alertsRouter);
   app.use('/api', demoRouter);
+  app.use('/api', clusterRouter);
 
   // Serve static client
   app.use(express.static(resolve(root, 'frontend/public'), {
