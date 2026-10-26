@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { requireValue } from '../services/requireValue.mjs';
 import { randomUUID } from 'node:crypto';
+import { requireValue, text, geometry } from '../services/requireValue.mjs';
 
 const router = Router();
 
@@ -51,7 +51,6 @@ function geometry(body) {
   requireValue(width >= 0.05 && height >= 0.05 && x + width <= 1.000001 && y + height <= 1.000001, 'The room must fit within the floor plan and be at least 5% wide and tall.');
   return { x, y, width, height };
 }
-
 router.get('/rooms', (req, res) => {
   const db = req.app.locals.db;
 

@@ -33,7 +33,7 @@ router.get('/session', optionalAuthenticate, (req, res) => {
         .get();
 
     return res.status(200).json({
-        user: userPublic(req.user),
+        user: req.user ? userPublic(req.user) : null,
         csrf: req.csrf,
         setup_required: setupRequired,
         demo_enabled: req.app.locals.demoEnabled
@@ -143,7 +143,7 @@ router.post('/login', async (req, res) => {
   }
 
   const user = db.prepare(`
-    SELECT id, email, password_hash
+    SELECT id, client_id, name, email, password_hash
     FROM users
     WHERE email = ?
   `).get(email);

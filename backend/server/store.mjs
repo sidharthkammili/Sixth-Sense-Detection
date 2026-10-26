@@ -141,6 +141,10 @@ export function openStore(directory) {
 
     PRAGMA optimize;
   `);
+  // CREATE TABLE IF NOT EXISTS does not update an existing database.
+  if (!db.prepare('PRAGMA table_info(sensors)').all().some(column => column.name === 'rotation')) {
+    db.exec('ALTER TABLE sensors ADD COLUMN rotation REAL NOT NULL DEFAULT 0 CHECK(rotation >= 0 AND rotation < 360)');
+  }
   return db;
 }
 

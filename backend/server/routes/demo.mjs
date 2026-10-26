@@ -1,26 +1,9 @@
 import { Router } from 'express';
+import { randomUUID } from 'node:crypto';
+import { insertReading, now } from '../store.mjs';
 import { requireValue } from '../services/requireValue.mjs';
 
 const router = Router();
-
-function buildingFor(db, id, user) {
-    const row = db.prepare('SELECT id,name,plan_type FROM buildings WHERE id=? AND client_id=?').get(id, user.client_id);
-    requireValue(row, 'Building not found.', 404);
-    return row;
-}
-
-function insertReading(db, clientId, r) {
-    const room = db.prepare('SELECT rooms.* FROM rooms JOIN buildings ON rooms.building_id=buildings.id WHERE rooms.id=? AND buildings.client_id=?').get(r.room_id, clientId);
-    if (!room) throw new Error('Room not found.');
-    const previous = db.prepare('SELECT * FROM readings WHERE room_id=? AND source=? ORDER BY captured_at DESC,id DESC LIMIT 1').get(r.room_id, r.source);
-    const result = db.prepare('INSERT OR IGNORE INTO readings (client_id,event_id,room_id,sensor_id,source,captured_at,received_at,present,count,confidence,calibrated,lower_count,upper_count,positions,duration_seconds,event_type) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(clientId, r.event_id, r.room_id, r.sensor_id, r.source, r.captured_at, now(), Number(r.present), r.count ?? null, r.confidence ?? null, Number(r.calibrated ?? false), r.lower_count ?? null, r.upper_count ?? null, JSON.stringify(r.positions ?? []), r.duration_seconds ?? 0, r.event_type ?? 'reading');
-    const isNewer = !previous || r.captured_at >= previous.captured_at;
-    if (result.changes && isNewer && room.restricted && r.present && (!previous || !previous.present || r.event_type === 'entry')) {
-        db.prepare('INSERT INTO alerts (id,room_id,source,detected_at,captured_at,message) VALUES (?,?,?,?,?,?)').run(randomUUID(), room.id, r.source, now(), r.captured_at, 'Occupancy detected in a restricted room');
-    }
-    return { duplicate: result.changes === 0 };
-}
-
 router.post('/demo/step', (req, res) => {
     res.status(501).json({ error: "Demo not updated to new database"});
 
@@ -41,5 +24,3 @@ router.post('/demo/step', (req, res) => {
     // res.status = 200;
     // res.json({ advanced: true });
 })
-
-export default router
