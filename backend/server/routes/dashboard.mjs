@@ -5,7 +5,14 @@ import { forecast } from '../prediction.mjs';
 const router = Router();
 
 function buildingFor(id, user, db) {
-    const row = db.prepare('SELECT id,name,plan_type FROM buildings WHERE id=? AND client_id=?').get(id, user.client_id);
+    const row = db.prepare(`
+      SELECT b.id, b.name, b.plan_type
+      FROM buildings AS b
+      JOIN user_buildings AS ub
+        ON ub.building_id = b.id
+      WHERE ub.user_id = ?  AND ub.building_id = ?
+      `).get(user.id, id)
+
     requireValue(row, 'Building not found.', 404);
     return row;
 }
