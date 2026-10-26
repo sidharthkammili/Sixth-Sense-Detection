@@ -145,6 +145,16 @@ export function openStore(directory) {
   if (!db.prepare('PRAGMA table_info(sensors)').all().some(column => column.name === 'rotation')) {
     db.exec('ALTER TABLE sensors ADD COLUMN rotation REAL NOT NULL DEFAULT 0 CHECK(rotation >= 0 AND rotation < 360)');
   }
+  // Columns used by the cluster configuration API. Preserve existing rows.
+  for (const [table, column, definition] of [
+    ['clusters', 'credential_hash', 'TEXT'],
+    ['clusters', 'enabled', 'INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))'],
+    ['sensors', 'enabled', 'INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))'],
+  ]) {
+    if (!db.prepare(`PRAGMA table_info(${table})`).all().some(item => item.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  }
   return db;
 }
 

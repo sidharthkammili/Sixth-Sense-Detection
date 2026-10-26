@@ -84,15 +84,15 @@ function validateSensors(sensors) {
         requireValue(
             typeof sensor.x === 'number' &&
             Number.isFinite(sensor.x) &&
-            sensor.x >= 0,
-            `Sensor '${sensor.type}' must have a nonnegative, finite x coordinate.`
+            sensor.x >= 0 && sensor.x <= 1,
+            `Sensor '${sensor.type}' must have a finite x coordinate between 0 and 1.`
         );
 
         requireValue(
             typeof sensor.y === 'number' &&
             Number.isFinite(sensor.y) &&
-            sensor.y >= 0,
-            `Sensor '${sensor.type}' must have a nonnegative, finite y coordinate.`
+            sensor.y >= 0 && sensor.y <= 1,
+            `Sensor '${sensor.type}' must have a finite y coordinate between 0 and 1.`
         );
 
         requireValue(
@@ -400,13 +400,12 @@ router.patch('/clusters/:id', authenticate, (req, res, next) => {
 
         requireValue(
             Object.keys(body).every(key => allowedFields.has(key)),
-            'Only room_id and sensor_types may be updated.'
+            'Only room_id and sensors may be updated.'
         );
 
         requireValue(
-            Object.hasOwn(body, 'room_id') ||
-            Object.hasOwn(body, 'sensor_types'),
-            'Provide room_id, sensor_types, or both.'
+            Object.hasOwn(body, 'sensors'),
+            'Provide the complete sensors array, including every sensor to keep.'
         );
 
         const currentCluster = db.prepare(`
@@ -475,10 +474,13 @@ router.patch('/clusters/:id', authenticate, (req, res, next) => {
     }
 });
 
-router.get('/clusters', authenticate, (req, res) => {
+router.get('/clusters', authenticate, (req, res, next) => {
   const db = req.app.locals.db;
 
   try {
+    requireValue(typeof req.query.building_id === 'string' && req.query.building_id.length > 0, 'building_id is required.');
+    const membership = db.prepare('SELECT building_id FROM user_buildings WHERE building_id = ? AND user_id = ?').get(req.query.building_id, req.user.id);
+    requireValue(membership, 'Building not found.', 404);
     const clusters = db.prepare(`
       SELECT
         c.id,
@@ -487,9 +489,10 @@ router.get('/clusters', authenticate, (req, res) => {
         c.enabled
       FROM clusters c
       JOIN rooms r ON r.id = c.room_id
-      WHERE r.building_id = ?
+      JOIN user_buildings ub ON ub.building_id = r.building_id
+      WHERE r.building_id = ? AND ub.user_id = ?
       ORDER BY c.cluster_identifier
-    `).all(req.user.building_id);
+    `).all(req.query.building_id, req.user.id);
 
     const result = clusters.map(cluster => ({
       ...cluster,
@@ -510,8 +513,7 @@ router.get('/clusters', authenticate, (req, res) => {
 
     return res.json({ clusters: result });
   } catch (err) {
-    console.error('Failed to list clusters:', err);
-    return res.status(500).json({ error: 'Failed to list clusters' });
+    return next(err);
   }
 });
 

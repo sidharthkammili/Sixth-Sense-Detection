@@ -1,4 +1,5 @@
-const state = { user: null, csrf: '', building: null, rooms: [], dashboard: null, source: 'demo', selected: '', selectedSensor: '', view: 'overview', offline: false, demoEnabled: true };
+import { SENSOR_TYPES, clusterPayload, clusterVersion, roomsWithClusters } from './clusters.mjs';
+const state = { user: null, csrf: '', building: null, rooms: [], clusters: [], selectedCluster: '', clusterCredential: null, dashboard: null, source: 'physical', selected: '', selectedSensor: '', view: 'overview', offline: false, demoEnabled: false };
 const app = document.querySelector('#app');
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const icons = {
@@ -29,7 +30,7 @@ async function api(path, options = {}) {
   const response = await fetch(path, { ...options, headers: { 'Content-Type': 'application/json', ...(state.csrf ? { 'X-CSRF-Token': state.csrf } : {}), ...options.headers } });
   const body = await response.json();
   if (!response.ok) {
-    if (response.status === 401 && state.user) { state.user = null; clearInterval(pollTimer); renderLogin(false); }
+    if (response.status === 401 && state.user) { state.user = null; state.clusterCredential = null; clearInterval(pollTimer); renderLogin(false); }
     throw new Error(body.error || 'The request could not be completed.');
   }
   return body;
@@ -46,7 +47,7 @@ function sensorRotation(value) {
 }
 
 function renderLogin(setup) {
-  app.innerHTML = `<div class="setup-layout"><div class="login-brand-panel"><div class="brand"><img src="/favicon.svg" alt=""><span>Sixth Sense<br>Detection</span></div><div><h1>A clearer view of<br>your spaces.</h1><p>Monitor room occupancy, understand daily patterns, and keep restricted areas in view.</p><div class="login-products"><div>${icon('plan')} Room activity heatmaps</div><div>${icon('chart')} Occupancy forecasts</div><div>${icon('people')} Current occupancy and confidence</div><div>${icon('alert')} Restricted-room alerts</div></div></div><div class="login-bottom">Local occupancy monitoring · Capstone prototype</div></div><div class="login-form-panel"><form class="login-form" id="login-form"><div><h2>${setup ? 'Set up your workspace' : 'Welcome back'}</h2><p class="intro">${setup ? 'Create the first client account on this computer.' : 'Sign in to your building dashboard.'}</p></div>${setup ? '<div class="field"><label for="name">Your name</label><input id="name" name="name" autocomplete="name" maxlength="100" required></div><div class="field"><label for="building_name">Building name</label><input id="building_name" name="building_name" value="Sample building" maxlength="100" required></div>' : ''}<div class="field"><label for="email">Email address</label><input type="email" id="email" name="email" autocomplete="username" required></div><div class="field"><label for="password">Password${setup ? ' · at least 12 characters' : ''}</label><input type="password" id="password" name="password" autocomplete="${setup ? 'new-password' : 'current-password'}" minlength="${setup ? 12 : 1}" maxlength="256" required></div><div class="form-error" role="alert" id="login-error"></div><button class="button primary" type="submit">${setup ? 'Create workspace' : 'Sign in'}</button><p class="muted small">${setup ? (state.demoEnabled ? 'Your workspace starts with six sample rooms and clearly labeled demo data.' : 'Your workspace starts empty. Add rooms and sensors in the floor-plan editor.') : 'Ask your workspace administrator if you need an account.'}</p></form></div></div>`;
+  app.innerHTML = `<div class="setup-layout"><div class="login-brand-panel"><div class="brand"><img src="/favicon.svg" alt=""><span>Sixth Sense<br>Detection</span></div><div><h1>A clearer view of<br>your spaces.</h1><p>Monitor room occupancy, understand daily patterns, and keep restricted areas in view.</p><div class="login-products"><div>${icon('plan')} Room activity heatmaps</div><div>${icon('chart')} Occupancy forecasts</div><div>${icon('people')} Current occupancy and confidence</div><div>${icon('alert')} Restricted-room alerts</div></div></div><div class="login-bottom">Local occupancy monitoring · Capstone prototype</div></div><div class="login-form-panel"><form class="login-form" id="login-form"><div><h2>${setup ? 'Set up your workspace' : 'Welcome back'}</h2><p class="intro">${setup ? 'Create the first client account on this computer.' : 'Sign in to your building dashboard.'}</p></div>${setup ? '<div class="field"><label for="name">Your name</label><input id="name" name="name" autocomplete="name" maxlength="100" required></div><div class="field"><label for="building_name">Building name</label><input id="building_name" name="building_name" value="Sample building" maxlength="100" required></div>' : ''}<div class="field"><label for="email">Email address</label><input type="email" id="email" name="email" autocomplete="username" required></div><div class="field"><label for="password">Password${setup ? ' · at least 12 characters' : ''}</label><input type="password" id="password" name="password" autocomplete="${setup ? 'new-password' : 'current-password'}" minlength="${setup ? 12 : 1}" maxlength="256" required></div><div class="form-error" role="alert" id="login-error"></div><button class="button primary" type="submit">${setup ? 'Create workspace' : 'Sign in'}</button><p class="muted small">${setup ? (state.demoEnabled ? 'Your workspace starts with six sample rooms and clearly labeled demo data.' : 'Your workspace starts empty. Add rooms and clusters in the floor-plan editor.') : 'Ask your workspace administrator if you need an account.'}</p></form></div></div>`;
   document.querySelector('#login-form').addEventListener('submit', async e => {
     e.preventDefault(); const button = e.target.querySelector('button'); button.disabled = true;
     try {
@@ -62,7 +63,7 @@ function navView() { const v = location.hash.slice(1); return ['overview', 'floo
 function renderShell() {
   const open = state.dashboard?.alerts.filter(a => !a.acknowledged_at).length || 0;
   app.innerHTML = `<div class="shell"><aside class="sidebar"><div class="brand"><img src="/favicon.svg" alt=""><span>Sixth Sense<br>Detection<span>ROOM MONITORING</span></span></div><nav class="nav" aria-label="Main navigation">${[['overview', 'grid', 'Overview'], ['floor-plan', 'plan', 'Floor plan'], ['alerts', 'alert', 'Alerts'], ['validation', 'check', 'Validation']].map(([id, glyph, name]) => `<a href="#${id}" class="${state.view === id ? 'active' : ''}" ${state.view === id ? 'aria-current="page"' : ''}>${icon(glyph)}${name}${id === 'alerts' && open ? `<span class="badge orange">${open}</span>` : ''}</a>`).join('')}</nav><div class="side-label">WORKSPACE</div><div class="side-building">${esc(state.building?.name)}<small>${state.rooms.length} rooms configured</small></div><div class="sidebar-bottom"><div class="account"><div class="avatar">${esc(state.user.name.split(' ').map(s => s[0]).slice(0, 2).join('').toUpperCase())}</div><div><div class="account-name">${esc(state.user.name)}</div><div class="small muted">Client workspace</div></div></div><button id="sign-out">Sign out</button></div></aside><main class="workspace"><header class="topbar"><div class="breadcrumbs">${esc(state.building?.name)} &nbsp; / &nbsp; <strong>${{ overview: 'Overview', 'floor-plan': 'Floor plan', alerts: 'Alerts', validation: 'Validation' }[state.view]}</strong></div><div class="toolbar"><label class="sr-only" for="data-source">Data source</label><select id="data-source">${[...(state.demoEnabled ? [['demo', 'Demo data']] : []), ['physical', 'Physical sensors'], ['isaac_sim', 'Isaac Sim']].map(([id, name]) => `<option value="${id}" ${state.source === id ? 'selected' : ''}>${name}</option>`).join('')}</select><span class="badge ${state.offline ? 'orange' : state.source === 'demo' ? 'demo' : 'outline'}">${state.offline ? 'Connection lost' : state.source === 'demo' ? 'Prototype' : 'Sensor feed'}</span><button class="button small" id="refresh" aria-label="Refresh dashboard">${icon('refresh')}</button><button class="button small mobile-sign-out" id="mobile-sign-out">Sign out</button></div></header><div class="page" id="page"></div></main></div>`;
-  const signOut = async () => { try { await mutation('/api/logout', {}); clearInterval(pollTimer); toolsLifecycle?.abort(); state.user = null; renderLogin(false); } catch (e) { toast(e.message); } };
+  const signOut = async () => { try { await mutation('/api/logout', {}); clearInterval(pollTimer); toolsLifecycle?.abort(); state.user = null; state.clusterCredential = null; renderLogin(false); } catch (e) { toast(e.message); } };
   document.querySelector('#sign-out').onclick = signOut;
   document.querySelector('#mobile-sign-out').onclick = signOut;
   document.querySelector('#data-source').onchange = async e => { state.source = e.target.value; await refresh(); };
@@ -116,12 +117,12 @@ function renderOverview() {
   const d = state.dashboard, room = selectedRoom(), latest = !state.offline && room?.latest && !room.latest.stale ? room.latest : null;
   const peak = d.forecast.slots.filter(s => s.expected != null).sort((a, b) => b.expected - a.expected)[0];
   const open = d.alerts.filter(a => !a.acknowledged_at);
-  document.querySelector('#page').innerHTML = `<div class="page-title"><div><h1>Room monitoring</h1><p>Occupancy, activity, and alerts across your building.</p></div>${state.source === 'demo' ? `<button class="button" id="demo-step">${icon('refresh')}Advance demo</button>` : '<span class="badge outline">Refreshes every 5 seconds</span>'}</div>${sourceNotice()}<div class="stats">${stat('Current occupancy', latest ? latest.count == null ? (latest.present ? 'Yes' : '0') : latest.count : '—', latest?.count != null ? 'people' : '', latest ? latest.lower_count != null ? `Count range ${latest.lower_count}–${latest.upper_count} · ${latest.calibrated ? 'provided by sensor model' : 'uncalibrated'}` : (latest.count == null ? 'Headcount unavailable' : 'No count interval supplied') : 'Awaiting current readings', 'people')}${stat('Sensor confidence', latest?.confidence == null ? '—' : num(latest.confidence * 100), latest?.confidence == null ? '' : '%', latest?.confidence == null ? 'No confidence value supplied' : latest.calibrated ? 'Calibrated by upstream model' : 'Illustrative / uncalibrated score', 'target')}${stat('Next-day peak', peak ? num(peak.expected, 1) : '—', 'people', peak ? `${String(peak.hour).padStart(2, '0')}:00 UTC · ${esc(d.forecast.target_date)}` : 'More historical data needed', 'chart')}${stat('Open alerts', open.length, '', `${d.rooms.filter(r => r.restricted).length} rooms marked restricted`, 'alert', open.length > 0)}</div><div class="main-grid"><section class="card"><div class="card-head"><div><h2>Room activity heatmap</h2><p>Occupied time / observed time · past 24 hours</p></div><span class="badge outline">${d.rooms.length} rooms</span></div><div class="card-body">${mapHTML()}<div class="map-key"><span class="key-item">${icon('lock')}Restricted room</span><div class="legend"><span>Less</span><span class="legend-bar"></span><span>More</span></div></div></div><div class="card-foot"><span>${d.rooms.reduce((n, r) => n + r.heatmap.entry_events, 0)} recorded entry events</span><a href="#floor-plan">Edit floor plan</a></div></section><section class="card"><div class="card-head"><div><h2>Occupancy forecast</h2><p>Next-day headcount · UTC</p></div>${roomPicker()}</div><div class="card-body">${chartHTML()}<div class="prediction-note">${icon('info')}<span>${d.forecast.holdout_mae == null ? 'Prediction confidence needs more historical data.' : `Historical test error: ${num(d.forecast.holdout_mae, 1)} people MAE${state.source === 'demo' ? ' on synthetic data' : ''}. Prediction intervals reflect model uncertainty.`}</span></div></div></section></div><div class="main-grid"><section class="card"><div class="card-head"><div><h2>Current room occupancy</h2><p>Readings older than 60 seconds are marked unknown.</p></div></div>${roomTable()}</section><section class="card"><div class="card-head"><div><h2>Restricted-room alerts</h2><p>Review occupancy detected in restricted areas.</p></div><a href="#alerts" class="text-button">View all</a></div>${d.alerts.length ? d.alerts.slice(0, 3).map(alertHTML).join('') : `<div class="empty-state">${icon('check')}No restricted-room alerts for this data source.</div>`}<div class="card-foot"><span>Alerts are saved until acknowledged.</span></div></section></div><div class="footer-note"><span>${state.source === 'demo' ? 'Synthetic data · Not yet validated against real sensors' : 'Sensor estimates · Validate against independent ground truth'}</span><span>Last refreshed ${time(d.updated_at)}</span></div>`;
+  document.querySelector('#page').innerHTML = `<div class="page-title"><div><h1>Room monitoring</h1><p>Occupancy, activity, and alerts across your building.</p></div><span class="badge outline">Refreshes every 5 seconds</span></div>${sourceNotice()}<div class="stats">${stat('Current occupancy', latest ? latest.count == null ? (latest.present ? 'Yes' : '0') : latest.count : '—', latest?.count != null ? 'people' : '', latest ? latest.lower_count != null ? `Count range ${latest.lower_count}–${latest.upper_count} · ${latest.calibrated ? 'provided by sensor model' : 'uncalibrated'}` : (latest.count == null ? 'Headcount unavailable' : 'No count interval supplied') : 'Awaiting current readings', 'people')}${stat('Sensor confidence', latest?.confidence == null ? '—' : num(latest.confidence * 100), latest?.confidence == null ? '' : '%', latest?.confidence == null ? 'No confidence value supplied' : latest.calibrated ? 'Calibrated by upstream model' : 'Illustrative / uncalibrated score', 'target')}${stat('Next-day peak', peak ? num(peak.expected, 1) : '—', 'people', peak ? `${String(peak.hour).padStart(2, '0')}:00 UTC · ${esc(d.forecast.target_date)}` : 'More historical data needed', 'chart')}${stat('Open alerts', open.length, '', `${d.rooms.filter(r => r.restricted).length} rooms marked restricted`, 'alert', open.length > 0)}</div><div class="main-grid"><section class="card"><div class="card-head"><div><h2>Room activity heatmap</h2><p>Occupied time / observed time · past 24 hours</p></div><span class="badge outline">${d.rooms.length} rooms</span></div><div class="card-body">${mapHTML()}<div class="map-key"><span class="key-item">${icon('lock')}Restricted room</span><div class="legend"><span>Less</span><span class="legend-bar"></span><span>More</span></div></div></div><div class="card-foot"><span>${d.rooms.reduce((n, r) => n + r.heatmap.entry_events, 0)} recorded entry events</span><a href="#floor-plan">Edit floor plan</a></div></section><section class="card"><div class="card-head"><div><h2>Occupancy forecast</h2><p>Next-day headcount · UTC</p></div>${roomPicker()}</div><div class="card-body">${chartHTML()}<div class="prediction-note">${icon('info')}<span>${d.forecast.holdout_mae == null ? 'Prediction confidence needs more historical data.' : `Historical test error: ${num(d.forecast.holdout_mae, 1)} people MAE${state.source === 'demo' ? ' on synthetic data' : ''}. Prediction intervals reflect model uncertainty.`}</span></div></div></section></div><div class="main-grid"><section class="card"><div class="card-head"><div><h2>Current room occupancy</h2><p>Readings older than 60 seconds are marked unknown.</p></div></div>${roomTable()}</section><section class="card"><div class="card-head"><div><h2>Restricted-room alerts</h2><p>Review occupancy detected in restricted areas.</p></div><a href="#alerts" class="text-button">View all</a></div>${d.alerts.length ? d.alerts.slice(0, 3).map(alertHTML).join('') : `<div class="empty-state">${icon('check')}No restricted-room alerts for this data source.</div>`}<div class="card-foot"><span>Alerts are saved until acknowledged.</span></div></section></div><div class="footer-note"><span>${state.source === 'demo' ? 'Synthetic data · Not yet validated against real sensors' : 'Sensor estimates · Validate against independent ground truth'}</span><span>Last refreshed ${time(d.updated_at)}</span></div>`;
   bindDashboard();
 }
 function bindDashboard() {
   document.querySelector('#room-picker')?.addEventListener('change', async e => { state.selected = e.target.value; await refresh(); });
-  document.querySelector('#demo-step')?.addEventListener('click', async e => { const button = e.currentTarget; button.disabled = true; try { await mutation('/api/demo/step', { building_id: state.building.id }); await refresh(); } catch (error) { toast(error.message); button.disabled = false; } });
+
   for (const el of document.querySelectorAll('[data-room-select]')) el.onclick = async () => { state.selected = el.dataset.roomSelect; await refresh(); };
   for (const el of document.querySelectorAll('#floor-map [data-room]')) {
     const select = async () => { state.selected = el.dataset.room; await refresh(); };
@@ -149,7 +150,7 @@ async function saveRoom(room) {
   return mutation(`/api/rooms/${room.id}`, { name: room.name, capacity: room.capacity, restricted: Boolean(room.restricted), x: room.x, y: room.y, width: room.width, height: room.height }, 'PATCH');
 }
 function renderEditor() {
-  document.querySelector('#page').innerHTML = `<div class="page-title"><div><h1>Floor plan</h1><p>Arrange rooms, set capacity, and place your sensors.</p></div><div class="toolbar"><label class="button" for="plan-file">${icon('upload')}Upload floor plan</label><input type="file" id="plan-file" accept="image/png,image/jpeg" class="sr-only"><button class="button primary" id="add-room" draggable="true">${icon('plus')}Add room</button></div></div><div class="editor-grid"><section class="card editor"><div class="card-head"><div><h2>${esc(state.building.name)}</h2><p>${state.rooms.length} rooms · ${state.rooms.reduce((n, r) => n + r.sensors.length, 0)} sensor markers</p></div></div><div class="card-body">${mapHTML(true)}<p class="editor-hint">Drag “Add room” onto the plan, or click it. Drag rooms and sensor markers to move them. Use a room's lower-right corner to resize.</p></div><div class="card-foot"><span>Positions are saved automatically.</span><span>PNG / JPG · up to 5 MB</span></div></section><section class="card" id="editor-panel"></section></div>`;
+  document.querySelector('#page').innerHTML = `<div class="page-title"><div><h1>Floor plan</h1><p>Arrange rooms and configure clusters with their sensors.</p></div><div class="toolbar"><label class="button" for="plan-file">${icon('upload')}Upload floor plan</label><input type="file" id="plan-file" accept="image/png,image/jpeg" class="sr-only"><button class="button primary" id="add-room" draggable="true">${icon('plus')}Add room</button></div></div><div class="editor-grid"><section class="card editor"><div class="card-head"><div><h2>${esc(state.building.name)}</h2><p>${state.rooms.length} rooms · ${state.rooms.reduce((n, r) => n + r.sensors.length, 0)} sensor markers</p></div></div><div class="card-body">${mapHTML(true)}<p class="editor-hint">Drag “Add room” onto the plan, or click it. Drag rooms and sensor markers to move them. Use a room's lower-right corner to resize.</p></div><div class="card-foot"><span>Positions are saved automatically.</span><span>PNG / JPG · up to 5 MB</span></div></section><section class="card" id="editor-panel"></section></div>`;
   editorPanel();
   document.querySelector('#add-room').onclick = () => addRoom().catch(e => toast(e.message));
   document.querySelector('#add-room').ondragstart = e => { e.dataTransfer.setData('text/plain', 'new-room'); e.dataTransfer.effectAllowed = 'copy'; };
@@ -167,21 +168,79 @@ function renderEditor() {
     reader.readAsDataURL(file);
   };
   map.addEventListener('pointerdown', beginDrag);
-  map.addEventListener('keydown', e => { const room = e.target.closest('[data-room]'); if (room && ['Enter', ' '].includes(e.key)) { e.preventDefault(); state.selected = room.dataset.room; state.selectedSensor = e.target.closest('[data-sensor]')?.dataset.sensor || ''; renderEditor(); } });
+  map.addEventListener('keydown', e => { const room = e.target.closest('[data-room]'); if (room && ['Enter', ' '].includes(e.key)) { e.preventDefault(); if (state.selected !== room.dataset.room) state.selectedCluster = ''; state.selected = room.dataset.room; state.selectedSensor = e.target.closest('[data-sensor]')?.dataset.sensor || ''; renderEditor(); } });
 }
+async function loadClusterRooms() {
+  const buildingId = state.building.id, userId = state.user.id;
+  const query = `building_id=${encodeURIComponent(buildingId)}`;
+  const [roomData, clusterData] = await Promise.all([api(`/api/rooms?${query}`), api(`/api/clusters?${query}`)]);
+  if (state.user?.id !== userId || state.building?.id !== buildingId) return;
+  state.clusters = clusterData.clusters;
+  state.rooms = roomsWithClusters(roomData.rooms, state.clusters);
+}
+
+function clusterSensorFields(sensors = []) {
+  return SENSOR_TYPES.map(type => {
+    const sensor = sensors.find(item => item.type === type);
+    return `<fieldset><legend><label><input type="checkbox" name="${type}-enabled" ${sensor ? 'checked' : ''}> ${esc(type)}</label></legend><div class="field-row">${[['x', 'Left in room (0–1)', sensor?.x ?? 0.5], ['y', 'Top in room (0–1)', sensor?.y ?? 0.2], ['rotation', 'Rotation (°)', sensor?.rotation ?? 0]].map(([key, label, value]) => `<div class="field"><label>${label}<input name="${type}-${key}" type="number" min="0" ${key === 'rotation' ? '' : 'max="1"'} step="any" value="${value}"></label></div>`).join('')}</div></fieldset>`;
+  }).join('');
+}
+
+function clusterForms(room) {
+  const clusters = state.clusters.filter(cluster => cluster.room_id === room.id);
+  const current = clusters.find(cluster => cluster.id === state.selectedCluster) || clusters[0];
+  state.selectedCluster = current?.id || '';
+  const credential = state.clusterCredential;
+  const unsupported = current?.sensors.some(sensor => !SENSOR_TYPES.includes(sensor.type));
+  return `<form class="form-stack" id="cluster-create"><h2>Create a cluster</h2><p class="muted small">All selected sensors belong to this room. One of each type per cluster. Positions use room-local coordinates. Rotation: 0° up, 90° right; 0 ≤ angle &lt; 360.</p><div class="field"><label for="cluster-identifier">Unique hardware identifier</label><input id="cluster-identifier" name="cluster_identifier" maxlength="100" required></div>${clusterSensorFields()}<button class="button" type="submit">Create cluster and sensors</button></form>${credential ? `<section class="form-stack"><h3>New cluster credential</h3><p>Copy now for ${esc(credential.identifier)}. It is returned only at creation; closing this page loses this display.</p><textarea readonly aria-label="New cluster credential">${esc(credential.value)}</textarea><button class="button" id="dismiss-credential" type="button">Dismiss credential</button></section>` : ''}<div class="divider"></div>${current ? `<label for="cluster-picker">Cluster in this room</label><select id="cluster-picker">${clusters.map(cluster => `<option value="${esc(cluster.id)}" ${cluster.id === current.id ? 'selected' : ''}>${esc(cluster.cluster_identifier)}</option>`).join('')}</select><form class="form-stack" id="cluster-update"><h2>Update complete sensor roster</h2><label>Room for this entire cluster<select name="room_id">${state.rooms.map(item => `<option value="${esc(item.id)}" ${item.id === current.room_id ? 'selected' : ''}>${esc(item.name)}</option>`).join('')}</select></label>${clusterSensorFields(current.sensors)}<p class="muted small">Keep every sensor you want. Unchecking a type removes it from the active cluster (the API retains its disabled record and history). Re-selecting it restores the same sensor ID.</p><button class="button" type="submit" ${unsupported ? 'disabled' : ''}>Save entire cluster</button>${unsupported ? '<p role="alert">This legacy cluster contains an unsupported sensor type. Its roster is read-only here; create a hardware cluster with mmwave, husky or thermal sensors.</p>' : ''}<p class="mono">Cluster ID: ${esc(current.id)}</p></form>` : '<p class="muted">No clusters in this room yet.</p>'}`;
+}
+
+function rosterFromForm(form) {
+  const data = new FormData(form);
+  return SENSOR_TYPES.filter(type => data.has(`${type}-enabled`)).map(type => ({ type, ...Object.fromEntries(['x', 'y', 'rotation'].map(key => [key, data.get(`${type}-${key}`)])) }));
+}
+
+function bindClusterForms(room) {
+  document.querySelector('#dismiss-credential')?.addEventListener('click', () => { state.clusterCredential = null; editorPanel(); });
+  document.querySelector('#cluster-picker')?.addEventListener('change', event => { state.selectedCluster = event.target.value; editorPanel(); });
+  const editing = state.clusters.find(cluster => cluster.id === state.selectedCluster);
+  const initialVersion = editing ? clusterVersion(editing) : null;
+  document.querySelector('#cluster-create').onsubmit = async event => {
+    event.preventDefault(); const button = event.target.querySelector('button[type="submit"]'); button.disabled = true;
+    try {
+      const payload = clusterPayload(room.id, rosterFromForm(event.target), new FormData(event.target).get('cluster_identifier'));
+      const saved = await mutation('/api/clusters', payload);
+      state.selectedCluster = saved.id;
+      state.clusterCredential = { identifier: saved.cluster_identifier, value: saved.credential };
+      await refresh(); toast('Cluster and sensors created');
+    } catch (error) { toast(error.message); } finally { button.disabled = false; }
+  };
+  document.querySelector('#cluster-update')?.addEventListener('submit', async event => {
+    event.preventDefault(); if (editing.sensors.some(sensor => !SENSOR_TYPES.includes(sensor.type))) return;
+    const button = event.target.querySelector('button[type="submit"]'); button.disabled = true;
+    try {
+      const payload = clusterPayload(new FormData(event.target).get('room_id'), rosterFromForm(event.target));
+      const fresh = (await api(`/api/clusters?building_id=${encodeURIComponent(state.building.id)}`)).clusters.find(cluster => cluster.id === editing.id);
+      if (!fresh || clusterVersion(fresh) !== initialVersion) {
+        await refresh(); throw new Error('This cluster changed since you opened it. Review its refreshed sensors and try again.');
+      }
+      const saved = await mutation(`/api/clusters/${editing.id}`, payload, 'PATCH');
+      state.selected = saved.room_id; state.selectedSensor = ''; await refresh(); toast('Complete cluster configuration saved');
+    } catch (error) { toast(error.message); } finally { button.disabled = false; }
+  });
+}
+
 function editorPanel() {
   const room = state.rooms.find(r => r.id === state.selected);
   const panel = document.querySelector('#editor-panel');
   if (!room) { panel.innerHTML = '<div class="empty-state">Select a room to personalize it, or add your first room.</div>'; return; }
   const sensor = room.sensors.find(s => s.id === state.selectedSensor);
-  panel.innerHTML = `<form class="form-stack" id="room-form"><h2>Room details</h2><div class="field"><label for="room-name">Name</label><input id="room-name" name="name" value="${esc(room.name)}" maxlength="100" required></div><div class="field"><label for="capacity">Capacity</label><input id="capacity" name="capacity" type="number" min="1" max="100000" value="${room.capacity}" required></div><label class="checkbox"><input type="checkbox" name="restricted" ${room.restricted ? 'checked' : ''}>Restricted room</label><div class="divider"></div><div class="field-row">${[['x', 'Left (%)'], ['y', 'Top (%)'], ['width', 'Width (%)'], ['height', 'Height (%)']].map(([key, label]) => `<div class="field"><label for="room-${key}">${label}</label><input id="room-${key}" name="${key}" type="number" min="0" max="100" step="0.1" value="${num(room[key] * 100, 1)}" required></div>`).join('')}</div><button class="button primary" type="submit">Save room details</button><p class="mono">Room ID: ${esc(room.id)}</p></form><div class="divider"></div><form class="form-stack" id="sensor-form"><h2>Add a sensor marker</h2><div class="field"><label for="sensor-name">Sensor name</label><input id="sensor-name" name="name" placeholder="Ceiling sensor" maxlength="100" required></div><div class="field"><label for="sensor-type">Type</label><select id="sensor-type" name="type"><option value="presence">Presence</option><option value="thermal">Thermal</option><option value="optical">Optical</option><option value="fused">Fused room estimate</option></select></div><div class="field"><label for="sensor-new-rotation">Rotation (°)</label><input id="sensor-new-rotation" name="rotation" type="number" min="0" step="any" value="0" required><p class="muted small">0 ≤ rotation &lt; 360. Up 0°, right 90°, down 180°, left 270°.</p></div><button class="button" type="submit">${icon('plus')}Place sensor</button><p class="muted small">Markers save placement. Connect the device's readings through your monitoring pipeline.</p></form>${sensor ? `<div class="divider"></div><form class="form-stack" id="sensor-position"><h2>${esc(sensor.name)}</h2><div class="field-row"><div class="field"><label for="sensor-x">Left in room (%)</label><input id="sensor-x" name="x" type="number" min="0" max="100" step="0.1" value="${num(sensor.x * 100, 1)}"></div><div class="field"><label for="sensor-y">Top in room (%)</label><input id="sensor-y" name="y" type="number" min="0" max="100" step="0.1" value="${num(sensor.y * 100, 1)}"></div></div><div class="field"><label for="sensor-rotation">Rotation (°)</label><input id="sensor-rotation" name="rotation" type="number" min="0" step="any" value="${sensor.rotation ?? 0}" required><p class="muted small">0 ≤ rotation &lt; 360. Up 0°, right 90°, down 180°, left 270°.</p></div><button class="button" type="submit">Save sensor pose</button><p class="mono">Sensor ID: ${esc(sensor.id)}</p></form>` : ''}`;
+  panel.innerHTML = `<form class="form-stack" id="room-form"><h2>Room details</h2><div class="field"><label for="room-name">Name</label><input id="room-name" name="name" value="${esc(room.name)}" maxlength="100" required></div><div class="field"><label for="capacity">Capacity</label><input id="capacity" name="capacity" type="number" min="1" max="100000" value="${room.capacity}" required></div><label class="checkbox"><input type="checkbox" name="restricted" ${room.restricted ? 'checked' : ''}>Restricted room</label><div class="divider"></div><div class="field-row">${[['x', 'Left (%)'], ['y', 'Top (%)'], ['width', 'Width (%)'], ['height', 'Height (%)']].map(([key, label]) => `<div class="field"><label for="room-${key}">${label}</label><input id="room-${key}" name="${key}" type="number" min="0" max="100" step="0.1" value="${num(room[key] * 100, 1)}" required></div>`).join('')}</div><button class="button primary" type="submit">Save room details</button><p class="mono">Room ID: ${esc(room.id)}</p></form><div class="divider"></div>${clusterForms(room)}${sensor ? `<div class="divider"></div><form class="form-stack" id="sensor-position"><h2>${esc(sensor.name)}</h2><div class="field-row"><div class="field"><label for="sensor-x">Left in room (%)</label><input id="sensor-x" name="x" type="number" min="0" max="100" step="0.1" value="${num(sensor.x * 100, 1)}"></div><div class="field"><label for="sensor-y">Top in room (%)</label><input id="sensor-y" name="y" type="number" min="0" max="100" step="0.1" value="${num(sensor.y * 100, 1)}"></div></div><div class="field"><label for="sensor-rotation">Rotation (°)</label><input id="sensor-rotation" name="rotation" type="number" min="0" step="any" value="${sensor.rotation ?? 0}" required><p class="muted small">0 ≤ rotation &lt; 360. Up 0°, right 90°, down 180°, left 270°.</p></div><button class="button" type="submit">Save sensor pose</button><p class="mono">Sensor ID: ${esc(sensor.id)}</p></form>` : ''}`;
   document.querySelector('#room-form').onsubmit = async e => {
     e.preventDefault(); const data = Object.fromEntries(new FormData(e.target));
     try { await saveRoom({ ...room, ...data, capacity: Number(data.capacity), restricted: Boolean(data.restricted), ...Object.fromEntries(['x', 'y', 'width', 'height'].map(k => [k, Number(data[k]) / 100])) }); await refresh(); toast('Room saved'); } catch (error) { toast(error.message); }
   };
-  document.querySelector('#sensor-form').onsubmit = async e => {
-    e.preventDefault(); try { const { sensor: saved } = await mutation('/api/sensors', { ...Object.fromEntries(new FormData(e.target)), room_id: room.id, x: 0.5, y: 0.2, rotation: sensorRotation(new FormData(e.target).get('rotation')) }); state.selectedSensor = saved.id; await refresh(); toast('Sensor marker added'); } catch (error) { toast(error.message); }
-  };
+  bindClusterForms(room);
   document.querySelector('#sensor-position')?.addEventListener('submit', async e => {
     e.preventDefault(); const data = Object.fromEntries(new FormData(e.target));
     try { await mutation(`/api/sensors/${sensor.id}`, { x: Number(data.x) / 100, y: Number(data.y) / 100, rotation: sensorRotation(data.rotation) }, 'PATCH'); await refresh(); toast('Sensor position saved'); } catch (error) { toast(error.message); }
@@ -193,7 +252,9 @@ function beginDrag(e) {
   e.preventDefault();
   const room = state.rooms.find(r => r.id === roomEl.dataset.room), sensorEl = e.target.closest('[data-sensor]');
   const sensor = sensorEl ? room.sensors.find(s => s.id === sensorEl.dataset.sensor) : null;
+  if (state.selected !== room.id) state.selectedCluster = '';
   state.selected = room.id; state.selectedSensor = sensor?.id || '';
+  if (sensor) state.selectedCluster = sensor.cluster_id;
   for (const el of document.querySelectorAll('[data-room]')) el.classList.toggle('selected', el.dataset.room === room.id);
   editorPanel();
   const target = sensor || room, initial = { ...target }, startX = e.clientX, startY = e.clientY;
@@ -222,21 +283,21 @@ function renderPage() {
 async function refresh(showToast = false) {
   if (!state.user || !state.building) return;
   const sequence = ++refreshSequence;
-  const clientId = state.user.client_id;
+  const userId = state.user.id;
   try {
     const params = new URLSearchParams({ building_id: state.building.id, source: state.source, ...(state.selected ? { room_id: state.selected } : {}) });
     const d = await api(`/api/dashboard?${params}`);
-    if (sequence !== refreshSequence || !state.user || state.user.client_id !== clientId) return;
+    if (sequence !== refreshSequence || !state.user || state.user.id !== userId) return;
     state.dashboard = d; state.selected = d.selected_room_id || ''; state.offline = false;
-    if (state.view === 'floor-plan') state.rooms = (await api(`/api/rooms?building_id=${encodeURIComponent(state.building.id)}`)).rooms;
-    if (sequence !== refreshSequence || !state.user || state.user.client_id !== clientId) return;
+    if (state.view === 'floor-plan') await loadClusterRooms();
+    if (sequence !== refreshSequence || !state.user || state.user.id !== userId) return;
     renderShell(); if (showToast) toast('Dashboard refreshed');
-  } catch (error) { if (sequence === refreshSequence && state.user?.client_id === clientId) { state.offline = true; renderShell(); toast(error.message); } }
+  } catch (error) { if (sequence === refreshSequence && state.user?.id === userId) { state.offline = true; renderShell(); toast(error.message); } }
 }
 async function enterWorkspace() {
   state.view = navView();
   const buildings = await api('/api/buildings'); state.building = buildings.buildings[0];
-  state.rooms = (await api(`/api/rooms?building_id=${encodeURIComponent(state.building.id)}`)).rooms;
+  await loadClusterRooms();
   state.selected = state.rooms[0]?.id || '';
   if (!state.demoEnabled) state.source = 'physical';
   await refresh();
@@ -255,7 +316,7 @@ function registerTools() {
 }
 window.addEventListener('hashchange', async () => { if (state.user) { state.view = navView(); await refresh(); } });
 async function boot() {
-  try { const session = await api('/api/session'); state.demoEnabled = session.demo_enabled; state.user = session.user; state.csrf = session.csrf || ''; if (state.user) await enterWorkspace(); else renderLogin(session.setup_required); }
+  try { const session = await api('/api/session'); state.demoEnabled = false; state.user = session.user; state.csrf = session.csrf || ''; if (state.user) await enterWorkspace(); else renderLogin(session.setup_required); }
   catch (error) { app.innerHTML = `<div class="boot"><h1>Unable to connect</h1><p class="muted">${esc(error.message)}</p><button class="button" id="retry">Try again</button></div>`; document.querySelector('#retry').onclick = boot; }
 }
 boot();
