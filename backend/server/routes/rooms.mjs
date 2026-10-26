@@ -45,12 +45,6 @@ function roomFor(db, roomId, userId) {
   return row;
 }
 
-function geometry(body) {
-  const x = normalized(body.x, 'x'), y = normalized(body.y, 'y');
-  const width = normalized(body.width, 'width'), height = normalized(body.height, 'height');
-  requireValue(width >= 0.05 && height >= 0.05 && x + width <= 1.000001 && y + height <= 1.000001, 'The room must fit within the floor plan and be at least 5% wide and tall.');
-  return { x, y, width, height };
-}
 router.get('/rooms', (req, res) => {
   const db = req.app.locals.db;
 

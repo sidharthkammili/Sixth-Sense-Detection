@@ -24,3 +24,5 @@ router.post('/demo/step', (req, res) => {
     // res.status = 200;
     // res.json({ advanced: true });
 })
+
+export default router;

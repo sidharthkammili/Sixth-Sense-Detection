@@ -475,4 +475,44 @@ router.patch('/:id', authenticate, (req, res, next) => {
     }
 });
 
+router.get('/clusters', authenticate, (req, res) => {
+  const db = req.app.locals.db;
+
+  try {
+    const clusters = db.prepare(`
+      SELECT
+        c.id,
+        c.cluster_identifier,
+        c.room_id,
+        c.enabled
+      FROM clusters c
+      JOIN rooms r ON r.id = c.room_id
+      WHERE r.building_id = ?
+      ORDER BY c.cluster_identifier
+    `).all(req.user.building_id);
+
+    const result = clusters.map(cluster => ({
+      ...cluster,
+      sensors: db.prepare(`
+        SELECT
+          id,
+          type,
+          name,
+          x,
+          y,
+          rotation
+        FROM sensors
+        WHERE cluster_id = ?
+          AND enabled = 1
+        ORDER BY type
+      `).all(cluster.id)
+    }));
+
+    return res.json({ clusters: result });
+  } catch (err) {
+    console.error('Failed to list clusters:', err);
+    return res.status(500).json({ error: 'Failed to list clusters' });
+  }
+});
+
 export default router;

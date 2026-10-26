@@ -143,7 +143,7 @@ router.post('/login', async (req, res) => {
   }
 
   const user = db.prepare(`
-    SELECT id, client_id, name, email, password_hash
+    SELECT id, email, name, password_hash
     FROM users
     WHERE email = ?
   `).get(email);

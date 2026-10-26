@@ -1,24 +1,70 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
+
 import { requireValue } from '../services/requireValue.mjs';
+import { authenticate } from '../middleware/auth.mjs';
 
 const router = Router();
 
-const SENSOR_TYPES = ['presence', 'thermal', 'optical', 'fused'];
+const SENSOR_TYPES = ['mmwave', 'husky', 'thermal'];
+const EDIT_ROLES = new Set(['owner', 'admin']);
 
-// Find a room belonging to the authenticated user's client.
-function roomFor(db, id, user) {
-    const row = db.prepare(`
-        SELECT rooms.*
+// Find a room the user can access and verify they can edit it.
+function roomFor(db, id, user, requireEdit = true) {
+    const room = db.prepare(`
+        SELECT
+            rooms.id,
+            rooms.building_id,
+            user_buildings.role
         FROM rooms
-        JOIN buildings ON buildings.id = rooms.building_id
+        JOIN user_buildings
+          ON user_buildings.building_id = rooms.building_id
         WHERE rooms.id = ?
-          AND buildings.client_id = ?
-    `).get(id, user.client_id);
+          AND user_buildings.user_id = ?
+    `).get(id, user.id);
 
-    requireValue(row, 'Room not found.', 404);
+    requireValue(room, 'Room not found or access denied.', 404);
 
-    return row;
+    if (requireEdit) {
+        requireValue(
+            EDIT_ROLES.has(room.role),
+            'You do not have permission to modify sensors in this building.',
+            403
+        );
+    }
+
+    return room;
+}
+
+// Find a cluster the user can access and verify they can edit it.
+function clusterFor(db, id, user, requireEdit = true) {
+    const cluster = db.prepare(`
+        SELECT
+            clusters.id,
+            clusters.cluster_identifier,
+            clusters.room_id,
+            rooms.building_id,
+            user_buildings.role
+        FROM clusters
+        JOIN rooms
+          ON rooms.id = clusters.room_id
+        JOIN user_buildings
+          ON user_buildings.building_id = rooms.building_id
+        WHERE clusters.id = ?
+          AND user_buildings.user_id = ?
+    `).get(id, user.id);
+
+    requireValue(cluster, 'Cluster not found or access denied.', 404);
+
+    if (requireEdit) {
+        requireValue(
+            EDIT_ROLES.has(cluster.role),
+            'You do not have permission to modify sensors in this building.',
+            403
+        );
+    }
+
+    return cluster;
 }
 
 // Validate normalized coordinates.
@@ -67,131 +113,251 @@ function sensorName(value) {
 // Validate sensor type.
 function sensorType(value) {
     requireValue(
+        typeof value === 'string' &&
         SENSOR_TYPES.includes(value),
-        'Select a supported sensor type.'
+        `Sensor type must be one of: ${SENSOR_TYPES.join(', ')}.`
     );
 
     return value;
 }
 
-// Find a sensor belonging to the authenticated user.
-function sensorFor(db, id, user) {
+// Find a sensor belonging to a building the user can access.
+function sensorFor(db, id, user, requireEdit = true) {
     const sensor = db.prepare(`
-        SELECT sensors.*
+        SELECT
+            sensors.*,
+            clusters.room_id,
+            rooms.building_id,
+            user_buildings.role
         FROM sensors
-        JOIN rooms ON rooms.id = sensors.room_id
-        JOIN buildings ON buildings.id = rooms.building_id
+        JOIN clusters
+          ON clusters.id = sensors.cluster_id
+        JOIN rooms
+          ON rooms.id = clusters.room_id
+        JOIN user_buildings
+          ON user_buildings.building_id = rooms.building_id
         WHERE sensors.id = ?
-          AND buildings.client_id = ?
-    `).get(id, user.client_id);
+          AND user_buildings.user_id = ?
+    `).get(id, user.id);
 
-    requireValue(sensor, 'Sensor not found.', 404);
+    requireValue(sensor, 'Sensor not found or access denied.', 404);
+
+    if (requireEdit) {
+        requireValue(
+            EDIT_ROLES.has(sensor.role),
+            'You do not have permission to modify this sensor.',
+            403
+        );
+    }
 
     return sensor;
 }
 
-// Create a sensor.
-router.post('/sensors', (req, res) => {
-    const db = req.app.locals.db;
-    const user = req.user;
-    const b = req.body;
+// Ensure the cluster does not already have another sensor of this type.
+function ensureUniqueSensorType(db, clusterId, type, excludeSensorId = null) {
+    const existing = db.prepare(`
+        SELECT id
+        FROM sensors
+        WHERE cluster_id = ?
+          AND type = ?
+          AND (? IS NULL OR id != ?)
+    `).get(clusterId, type, excludeSensorId, excludeSensorId);
 
     requireValue(
-        b && typeof b === 'object' && !Array.isArray(b),
-        'Request body must be an object.'
+        !existing,
+        `This cluster already has a '${type}' sensor.`,
+        409
     );
+}
 
-    const room = roomFor(db, b.room_id, user);
+// Create an individual sensor.
+router.post('/sensors', authenticate, (req, res, next) => {
+    try {
+        const db = req.app.locals.db;
+        const user = req.user;
+        const body = req.body;
 
-    const id = randomUUID();
-    const name = sensorName(b.name);
-    const type = sensorType(b.type);
-    const x = normalized(b.x, 'x');
-    const y = normalized(b.y, 'y');
-    const angle = rotation(b.rotation);
+        requireValue(
+            body !== null &&
+            typeof body === 'object' &&
+            !Array.isArray(body),
+            'Request body must be an object.'
+        );
 
-    db.prepare(`
-        INSERT INTO sensors (
+        const cluster = clusterFor(db, body.cluster_id, user);
+
+        const name = sensorName(body.name);
+        const type = sensorType(body.type);
+        const x = normalized(body.x, 'x');
+        const y = normalized(body.y, 'y');
+        const angle = rotation(body.rotation);
+
+        ensureUniqueSensorType(db, cluster.id, type);
+
+        const id = randomUUID();
+
+        db.prepare(`
+            INSERT INTO sensors (
+                id,
+                cluster_id,
+                name,
+                type,
+                x,
+                y,
+                rotation,
+                enabled
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+        `).run(
             id,
-            room_id,
+            cluster.id,
             name,
             type,
             x,
             y,
-            rotation
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(
-        id,
-        room.id,
-        name,
-        type,
-        x,
-        y,
-        angle
-    );
+            angle
+        );
 
-    const sensor = db.prepare(`
-        SELECT * FROM sensors WHERE id = ?
-    `).get(id);
+        const sensor = db.prepare(`
+            SELECT
+                id,
+                cluster_id,
+                name,
+                type,
+                x,
+                y,
+                rotation,
+                enabled
+            FROM sensors
+            WHERE id = ?
+        `).get(id);
 
-    res.status(201).json({ sensor });
+        return res.status(201).json({ sensor });
+    } catch (error) {
+        return next(error);
+    }
 });
 
-// Partially update a sensor.
-router.patch('/sensors/:id', (req, res) => {
-    const db = req.app.locals.db;
-    const user = req.user;
-    const b = req.body;
+// Partially update an existing sensor.
+router.patch('/sensors/:id', authenticate, (req, res, next) => {
+    try {
+        const db = req.app.locals.db;
+        const user = req.user;
+        const body = req.body;
 
-    requireValue(
-        b && typeof b === 'object' && !Array.isArray(b),
-        'Request body must be an object.'
-    );
+        requireValue(
+            body !== null &&
+            typeof body === 'object' &&
+            !Array.isArray(body),
+            'Request body must be an object.'
+        );
 
-    // Check ownership before allowing any changes.
-    const sensor = sensorFor(db, req.params.id, user);
+        // Confirm the sensor exists and the user can edit its current building.
+        const sensor = sensorFor(db, req.params.id, user);
 
-    // Map API fields to database columns and validators.
-    const fields = {
-        room_id: value => roomFor(db, value, user).id,
-        name: sensorName,
-        type: sensorType,
-        x: value => normalized(value, 'x'),
-        y: value => normalized(value, 'y'),
-        rotation
-    };
+        // Fields that this endpoint permits users to modify.
+        const allowedFields = new Set([
+            'cluster_id',
+            'name',
+            'type',
+            'x',
+            'y',
+            'rotation'
+        ]);
 
-    const updates = [];
-    const values = [];
+        requireValue(
+            Object.keys(body).every(field => allowedFields.has(field)),
+            'Request contains unsupported sensor fields.'
+        );
 
-    for (const [field, validate] of Object.entries(fields)) {
-        if (Object.hasOwn(b, field)) {
-            const value = validate(b[field]);
+        const updates = [];
+        const values = [];
 
-            updates.push(`${field} = ?`);
-            values.push(value);
+        // Determine the target cluster, checking its permissions if changed.
+        let targetClusterId = sensor.cluster_id;
+
+        if (Object.hasOwn(body, 'cluster_id')) {
+            const targetCluster = clusterFor(
+                db,
+                body.cluster_id,
+                user
+            );
+
+            targetClusterId = targetCluster.id;
+
+            if (targetClusterId !== sensor.cluster_id) {
+                updates.push('cluster_id = ?');
+                values.push(targetClusterId);
+            }
         }
+
+        const fields = {
+            name: sensorName,
+            type: sensorType,
+            x: value => normalized(value, 'x'),
+            y: value => normalized(value, 'y'),
+            rotation
+        };
+
+        let targetType = sensor.type;
+
+        for (const [field, validate] of Object.entries(fields)) {
+            if (Object.hasOwn(body, field)) {
+                const value = validate(body[field]);
+
+                if (field === 'type') {
+                    targetType = value;
+                }
+
+                updates.push(`${field} = ?`);
+                values.push(value);
+            }
+        }
+
+        requireValue(
+            updates.length > 0,
+            'At least one sensor field must be provided.'
+        );
+
+        // Check uniqueness against the sensor's destination cluster and type.
+        if (
+            targetClusterId !== sensor.cluster_id ||
+            targetType !== sensor.type
+        ) {
+            ensureUniqueSensorType(
+                db,
+                targetClusterId,
+                targetType,
+                sensor.id
+            );
+        }
+
+        values.push(sensor.id);
+
+        db.prepare(`
+            UPDATE sensors
+            SET ${updates.join(', ')}
+            WHERE id = ?
+        `).run(...values);
+
+        const updatedSensor = db.prepare(`
+            SELECT
+                id,
+                cluster_id,
+                name,
+                type,
+                x,
+                y,
+                rotation,
+                enabled
+            FROM sensors
+            WHERE id = ?
+        `).get(sensor.id);
+
+        return res.status(200).json({ sensor: updatedSensor });
+    } catch (error) {
+        return next(error);
     }
-
-    requireValue(
-        updates.length > 0,
-        'At least one sensor field must be provided.'
-    );
-
-    values.push(sensor.id);
-
-    db.prepare(`
-        UPDATE sensors
-        SET ${updates.join(', ')}
-        WHERE id = ?
-    `).run(...values);
-
-    const updatedSensor = db.prepare(`
-        SELECT * FROM sensors WHERE id = ?
-    `).get(sensor.id);
-
-    res.status(200).json({ sensor: updatedSensor });
 });
 
 export default router;
