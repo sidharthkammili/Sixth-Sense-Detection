@@ -1,13 +1,22 @@
 import { Router } from 'express';
 import { authenticate, optionalAuthenticate } from '../middleware/auth.mjs';
 import { requireValue, text } from '../services/requireValue.mjs';
-import { verifyPassword, hash } from '../store.mjs';
-import { createClient } from '../store.mjs';
+import {
+  verifyPassword,
+  hash,
+  createInitialSetup
+} from '../store.mjs';
 import { randomBytes } from 'node:crypto';
 
 const router = Router();
 
-const userPublic = user => ({ id: user.id, name: user.name, email: user.email, client_id: user.client_id });
+const userPublic = user => user
+  ? {
+      id: user.id,
+      name: user.name,
+      email: user.email
+    }
+  : null;
 
 function sessionHeaders(userId, secureCookies, db) {
     db.prepare('DELETE FROM sessions WHERE expires_at<?').run(Date.now());
@@ -31,26 +40,69 @@ router.get('/session', optionalAuthenticate, (req, res) => {
     });
 });
 
-router.post('/setup', (req, res) => {
-    const db = req.app.locals.db;
+router.post('/setup', (req, res, next) => {
+  const db = req.app.locals.db;
 
-    requireValue(!db.prepare('SELECT id FROM users LIMIT 1').get(), 'Initial setup is already complete.', 409);
-    const b = req.body;
+  try {
+    const b = req.body ?? {};
 
-    // Recheck after awaiting the body so concurrent setup requests cannot both create accounts.
-    requireValue(!db.prepare('SELECT id FROM users LIMIT 1').get(), 'Initial setup is already complete.', 409);
-    requireValue(typeof b.password === 'string' && b.password.length >= 12 && b.password.length <= 256, 'Use a password between 12 and 256 characters.');
-    requireValue(typeof b.email === 'string' && b.email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email), 'Enter a valid email address.');
+    requireValue(
+      typeof b.password === 'string' &&
+      b.password.length >= 12 &&
+      b.password.length <= 256,
+      'Use a password between 12 and 256 characters.'
+    );
 
-    const created = createClient(db, { email: b.email, password: b.password, name: text(b.name, 'name'), buildingName: text(b.building_name || 'Sample building', 'building_name'), demo: req.app.locals.demoEnabled });
-    const session = sessionHeaders(created.userId, req.app.locals.secureCookies, db);
-    const user = db.prepare('SELECT * FROM users WHERE id=?').get(created.userId);
+    requireValue(
+      typeof b.email === 'string' &&
+      b.email.length <= 254 &&
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email),
+      'Enter a valid email address.'
+    );
 
-    return res.status(201).header(session.headers).json({ 
-        user: userPublic(user), 
-        csrf: session.csrf 
+    const created = createInitialSetup(db, {
+      email: b.email,
+      password: b.password,
+      name: text(b.name, 'name'),
+      buildingName: text(
+        b.building_name || 'Sample building',
+        'building_name'
+      ),
+      demo: req.app.locals.demoEnabled
     });
-})
+
+    const session = sessionHeaders(
+      created.userId,
+      req.app.locals.secureCookies,
+      db
+    );
+
+    const user = db.prepare(`
+      SELECT id, name, email
+      FROM users
+      WHERE id = ?
+    `).get(created.userId);
+
+    return res
+      .status(201)
+      .header(session.headers)
+      .json({
+        user: userPublic(user),
+        csrf: session.csrf
+      });
+  } catch (error) {
+    if (
+      error.message ===
+      'Initial setup is already complete.'
+    ) {
+      return res.status(409).json({
+        error: error.message
+      });
+    }
+
+    return next(error);
+  }
+});
 
 router.post('/login', async (req, res) => {
   const loginAttempts = req.app.locals.loginAttempts;
@@ -115,15 +167,31 @@ router.post('/login', async (req, res) => {
 });
 
 // Require authentication middleware on this endpoint because session must exist to log out
-router.post('/logout', authenticate, (req, res) => { 
-    const cookie = req.headers.cookie.split(';').map(s => s.trim()).find(s => s.startsWith('ssd_session=')).slice(12);
+router.post('/logout', authenticate, (req, res) => {
+  const db = req.app.locals.db;
 
-    db.prepare(`DELETE 
-        FROM sessions 
-        WHERE token_hash=?`
-    ).run(hash(cookie));
+  const cookie = req.headers.cookie
+    ?.split(';')
+    .map(s => s.trim())
+    .find(s => s.startsWith('ssd_session='))
+    ?.slice('ssd_session='.length);
 
-    return res.status(200).headers( { 'Set-Cookie': 'ssd_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' } ).json({ signed_out: true});
-})
+  if (cookie) {
+    db.prepare(`
+      DELETE FROM sessions
+      WHERE token_hash = ?
+    `).run(hash(cookie));
+  }
+
+  return res
+    .status(200)
+    .set({
+      'Set-Cookie':
+        'ssd_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'
+    })
+    .json({
+      signed_out: true
+    });
+});
 
 export default router

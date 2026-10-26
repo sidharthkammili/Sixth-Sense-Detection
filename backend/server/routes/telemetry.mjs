@@ -1,11 +1,10 @@
 import { Router } from 'express';
 import { hash, insertReading } from '../store.mjs';
 import { requireValue } from '../services/requireValue.mjs';
+import { authenticateCluster } from '../middleware/auth.mjs';
 
 const router = Router();
 
-import { requireValue } from '../services/requireValue.mjs';
-import { authenticateCluster } from '../middleware/auth.mjs';
 
 const SENSOR_TYPES = ['mmwave', 'husky', 'thermal'];
 
