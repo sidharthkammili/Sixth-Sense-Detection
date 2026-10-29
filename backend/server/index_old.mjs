@@ -1,3 +1,5 @@
+// Old index.mjs constructs all API endpoints in this file 
+
 import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
