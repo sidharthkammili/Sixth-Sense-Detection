@@ -22,41 +22,179 @@ export function openStore(directory) {
   db.exec(`
     PRAGMA journal_mode=WAL;
     PRAGMA foreign_keys=ON;
-    CREATE TABLE IF NOT EXISTS clients (id TEXT PRIMARY KEY, name TEXT NOT NULL, sensor_key_hash TEXT NOT NULL UNIQUE);
-    CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES clients(id), name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), csrf TEXT NOT NULL, expires_at INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS buildings (id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES clients(id), name TEXT NOT NULL, plan BLOB, plan_type TEXT);
-    CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, building_id TEXT NOT NULL REFERENCES buildings(id), name TEXT NOT NULL, capacity INTEGER NOT NULL, restricted INTEGER NOT NULL DEFAULT 0, x REAL NOT NULL, y REAL NOT NULL, width REAL NOT NULL, height REAL NOT NULL);
-    CREATE TABLE IF NOT EXISTS sensors (id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id), name TEXT NOT NULL, type TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL);
-    CREATE TABLE IF NOT EXISTS readings (id INTEGER PRIMARY KEY, client_id TEXT NOT NULL REFERENCES clients(id), event_id TEXT NOT NULL, room_id TEXT NOT NULL REFERENCES rooms(id), sensor_id TEXT NOT NULL, source TEXT NOT NULL, captured_at TEXT NOT NULL, received_at TEXT NOT NULL, present INTEGER NOT NULL, count INTEGER, confidence REAL, calibrated INTEGER NOT NULL DEFAULT 0, lower_count INTEGER, upper_count INTEGER, positions TEXT NOT NULL DEFAULT '[]', duration_seconds INTEGER NOT NULL DEFAULT 0, event_type TEXT NOT NULL DEFAULT 'reading', UNIQUE(client_id, source, event_id));
-    CREATE INDEX IF NOT EXISTS idx_readings_room_source_time ON readings(room_id, source, captured_at);
-    CREATE TABLE IF NOT EXISTS alerts (id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id), source TEXT NOT NULL, detected_at TEXT NOT NULL, captured_at TEXT NOT NULL, acknowledged_at TEXT, message TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS idx_alerts_room_time ON alerts(room_id, detected_at);
+
+    -- Clients and authentication
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS user_buildings (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      building_id TEXT NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,
+      role TEXT NOT NULL DEFAULT 'owner'
+          CHECK (role IN ('owner', 'admin', 'viewer')),
+      PRIMARY KEY (user_id, building_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      csrf TEXT NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+
+    -- Physical building hierarchy
+    CREATE TABLE IF NOT EXISTS buildings (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      plan BLOB,
+      plan_type TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS rooms (
+      id TEXT PRIMARY KEY,
+      building_id TEXT NOT NULL REFERENCES buildings(id),
+      name TEXT NOT NULL,
+      capacity INTEGER NOT NULL,
+      restricted INTEGER NOT NULL DEFAULT 0,
+      x REAL NOT NULL,
+      y REAL NOT NULL,
+      width REAL NOT NULL,
+      height REAL NOT NULL
+    );
+
+    -- Physical hardware clusters
+    CREATE TABLE IF NOT EXISTS clusters (
+      id TEXT PRIMARY KEY,
+      cluster_identifier TEXT NOT NULL UNIQUE,
+      room_id TEXT NOT NULL REFERENCES rooms(id)
+    );
+
+    -- Individual sensors installed on each cluster
+    CREATE TABLE IF NOT EXISTS sensors (
+      id TEXT PRIMARY KEY,
+      cluster_id TEXT NOT NULL REFERENCES clusters(id),
+      name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      x REAL NOT NULL,
+      y REAL NOT NULL,
+      rotation REAL NOT NULL,
+
+      UNIQUE(cluster_id, type)
+    );
+
+    -- Raw telemetry snapshots received from clusters
+    CREATE TABLE IF NOT EXISTS cluster_telemetry (
+      id INTEGER PRIMARY KEY,
+      cluster_id TEXT NOT NULL REFERENCES clusters(id),
+      captured_at TEXT NOT NULL,
+      received_at TEXT NOT NULL,
+      awake INTEGER NOT NULL CHECK (awake IN (0, 1)),
+      payload TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS
+      idx_cluster_telemetry_cluster_time
+    ON cluster_telemetry(cluster_id, captured_at);
+
+    -- Normalized readings and derived events
+      CREATE TABLE IF NOT EXISTS readings (
+        id INTEGER PRIMARY KEY,
+        cluster_id TEXT REFERENCES clusters(id),
+        event_id TEXT NOT NULL,
+        room_id TEXT NOT NULL REFERENCES rooms(id),
+        sensor_id TEXT REFERENCES sensors(id),
+        source TEXT NOT NULL,
+        captured_at TEXT NOT NULL,
+        received_at TEXT NOT NULL,
+        present INTEGER NOT NULL,
+        count INTEGER,
+        confidence REAL,
+        lower_count INTEGER,
+        upper_count INTEGER,
+        positions TEXT NOT NULL DEFAULT '[]',
+        duration_seconds INTEGER NOT NULL DEFAULT 0,
+        event_type TEXT NOT NULL DEFAULT 'reading'
+      );
+
+    CREATE INDEX IF NOT EXISTS
+      idx_readings_room_source_time
+    ON readings(room_id, source, captured_at);
+
+    -- Alerts
+    CREATE TABLE IF NOT EXISTS alerts (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL REFERENCES rooms(id),
+      source TEXT NOT NULL,
+      detected_at TEXT NOT NULL,
+      captured_at TEXT NOT NULL,
+      acknowledged_at TEXT,
+      message TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS
+      idx_alerts_room_time
+    ON alerts(room_id, detected_at);
+
     PRAGMA optimize;
   `);
+  // CREATE TABLE IF NOT EXISTS does not update an existing database.
+  if (!db.prepare('PRAGMA table_info(sensors)').all().some(column => column.name === 'rotation')) {
+    db.exec('ALTER TABLE sensors ADD COLUMN rotation REAL NOT NULL DEFAULT 0 CHECK(rotation >= 0 AND rotation < 360)');
+  }
+  // Columns used by the cluster configuration API. Preserve existing rows.
+  for (const [table, column, definition] of [
+    ['clusters', 'credential_hash', 'TEXT'],
+    ['clusters', 'enabled', 'INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))'],
+    ['sensors', 'enabled', 'INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))'],
+  ]) {
+    if (!db.prepare(`PRAGMA table_info(${table})`).all().some(item => item.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  }
   return db;
 }
 
-export function createClient(db, { email, password, name, buildingName = 'Sample building', demo = true }) {
-  if (typeof password !== 'string' || password.length < 12 || password.length > 256) throw new Error('Use a password between 12 and 256 characters.');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email ?? '')) throw new Error('Enter a valid email address.');
+export function createUser(db, { email, password, name }) {
+  if (typeof password !== 'string' ||
+      password.length < 12 ||
+      password.length > 256) {
+    throw new Error(
+      'Use a password between 12 and 256 characters.'
+    );
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email ?? '')) {
+    throw new Error('Enter a valid email address.');
+  }
+
+  if (typeof name !== 'string' || !name.trim()) {
+    throw new Error('Enter a name.');
+  }
+
   email = email.trim().toLowerCase();
-  if (db.prepare('SELECT id FROM users WHERE email=?').get(email)) throw new Error('An account with that email already exists.');
-  const clientId = randomUUID(), userId = randomUUID(), buildingId = randomUUID();
-  const key = randomBytes(32).toString('base64url');
-  const savedHash = passwordHash(password);
-  db.exec('BEGIN');
-  try {
-    db.prepare('INSERT INTO clients VALUES (?,?,?)').run(clientId, name, hash(key));
-    db.prepare('INSERT INTO users VALUES (?,?,?,?,?)').run(userId, clientId, name, email, savedHash);
-    db.prepare('INSERT INTO buildings (id,client_id,name) VALUES (?,?,?)').run(buildingId, clientId, buildingName);
-    if (demo) seedBuilding(db, clientId, buildingId);
-    db.exec('COMMIT');
-  } catch (error) { db.exec('ROLLBACK'); throw error; }
-  return { userId, clientId, buildingId, sensorKey: key };
+  name = name.trim();
+
+  if (db.prepare('SELECT id FROM users WHERE email = ?')
+      .get(email)) {
+    throw new Error('An account with that email already exists.');
+  }
+
+  const userId = randomUUID();
+  const savedPasswordHash = passwordHash(password);
+
+  db.prepare(`
+    INSERT INTO users (id, name, email, password_hash)
+    VALUES (?, ?, ?, ?)
+  `).run(userId, name, email, savedPasswordHash);
+
+  return { userId };
 }
 
-export function seedBuilding(db, clientId, buildingId) {
+export function seedBuilding(db, buildingId) {
   const definitions = [
     ['Open workspace', 24, 0, 0.035, 0.07, 0.445, 0.47, 8],
     ['Meeting room', 10, 0, 0.51, 0.07, 0.265, 0.30, 4],
@@ -65,34 +203,378 @@ export function seedBuilding(db, clientId, buildingId) {
     ['Lobby', 16, 0, 0.035, 0.615, 0.445, 0.31, 2],
     ['Storage', 4, 1, 0.805, 0.425, 0.16, 0.50, 0],
   ];
+
   const instant = Date.now();
+
   let seed = 621;
-  const random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-  for (const [name, capacity, restricted, x, y, width, height, initial] of definitions) {
-    const id = randomUUID(), sensorId = randomUUID();
-    db.prepare('INSERT INTO rooms VALUES (?,?,?,?,?,?,?,?,?)').run(id, buildingId, name, capacity, restricted, x, y, width, height);
-    db.prepare('INSERT INTO sensors VALUES (?,?,?,?,?,?)').run(sensorId, id, `${name} sensor`, 'fused', 0.5, 0.15);
+
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  const insertRoom = db.prepare(`
+    INSERT INTO rooms (
+      id,
+      building_id,
+      name,
+      capacity,
+      restricted,
+      x,
+      y,
+      width,
+      height
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const insertCluster = db.prepare(`
+    INSERT INTO clusters (
+      id,
+      cluster_identifier,
+      room_id
+    ) VALUES (?, ?, ?)
+  `);
+
+  const insertSensor = db.prepare(`
+    INSERT INTO sensors (
+      id,
+      cluster_id,
+      name,
+      type,
+      x,
+      y,
+      rotation
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const [
+    name,
+    capacity,
+    restricted,
+    x,
+    y,
+    width,
+    height,
+    initial
+  ] of definitions) {
+    const roomId = randomUUID();
+    const clusterId = randomUUID();
+    const sensorId = randomUUID();
+
+    // Create the room.
+    insertRoom.run(
+      roomId,
+      buildingId,
+      name,
+      capacity,
+      restricted,
+      x,
+      y,
+      width,
+      height
+    );
+
+    // Create a cluster associated with the room.
+    insertCluster.run(
+      clusterId,
+      `DEMO_${clusterId}`,
+      roomId
+    );
+
+    // Create a demo occupancy sensor associated with the cluster.
+    insertSensor.run(
+      sensorId,
+      clusterId,
+      `${name} sensor`,
+      'fused',
+      0.5,
+      0.15,
+      0
+    );
+
+    // Generate 15 days of historical readings.
     for (let day = 15; day >= 1; day--) {
       for (let hour = 0; hour < 24; hour++) {
         const at = new Date(instant - day * 86_400_000);
         at.setUTCHours(hour, 0, 0, 0);
-        const activity = Math.max(0, Math.sin((hour - 6) / 14 * Math.PI));
-        const count = restricted ? 0 : Math.max(0, Math.round(capacity * 0.56 * activity + (random() - 0.5) * 3));
-        insertReading(db, clientId, { event_id: randomUUID(), room_id: id, sensor_id: sensorId, source: 'demo', captured_at: at.toISOString(), present: count > 0, count, confidence: 0.82, calibrated: false, lower_count: Math.max(0, count - 2), upper_count: count + 2, duration_seconds: 300, event_type: hour === 8 && count > 0 ? 'entry' : 'reading', positions: [] });
+
+        const activity = Math.max(
+          0,
+          Math.sin((hour - 6) / 14 * Math.PI)
+        );
+
+        const count = restricted
+          ? 0
+          : Math.max(
+              0,
+              Math.round(
+                capacity * 0.56 * activity +
+                (random() - 0.5) * 3
+              )
+            );
+
+        insertReading(db, {
+          cluster_id: clusterId,
+          event_id: randomUUID(),
+          room_id: roomId,
+          sensor_id: sensorId,
+          source: 'demo',
+          captured_at: at.toISOString(),
+          present: count > 0,
+          count,
+          confidence: 0.82,
+          lower_count: Math.max(0, count - 2),
+          upper_count: count + 2,
+          duration_seconds: 300,
+          event_type:
+            hour === 8 && count > 0
+              ? 'entry'
+              : 'reading',
+          positions: []
+        });
       }
     }
-    insertReading(db, clientId, { event_id: randomUUID(), room_id: id, sensor_id: sensorId, source: 'demo', captured_at: now(), present: initial > 0, count: initial, confidence: 0.82, calibrated: false, lower_count: Math.max(0, initial - 2), upper_count: initial + 2, duration_seconds: 5, event_type: 'reading', positions: [] });
+
+    // Insert the current demo reading.
+    insertReading(db, {
+      cluster_id: clusterId,
+      event_id: randomUUID(),
+      room_id: roomId,
+      sensor_id: sensorId,
+      source: 'demo',
+      captured_at: now(),
+      present: initial > 0,
+      count: initial,
+      confidence: 0.82,
+      lower_count: Math.max(0, initial - 2),
+      upper_count: initial + 2,
+      duration_seconds: 5,
+      event_type: 'reading',
+      positions: []
+    });
   }
 }
 
-export function insertReading(db, clientId, r) {
-  const room = db.prepare('SELECT rooms.* FROM rooms JOIN buildings ON rooms.building_id=buildings.id WHERE rooms.id=? AND buildings.client_id=?').get(r.room_id, clientId);
-  if (!room) throw new Error('Room not found.');
-  const previous = db.prepare('SELECT * FROM readings WHERE room_id=? AND source=? ORDER BY captured_at DESC,id DESC LIMIT 1').get(r.room_id, r.source);
-  const result = db.prepare('INSERT OR IGNORE INTO readings (client_id,event_id,room_id,sensor_id,source,captured_at,received_at,present,count,confidence,calibrated,lower_count,upper_count,positions,duration_seconds,event_type) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(clientId, r.event_id, r.room_id, r.sensor_id, r.source, r.captured_at, now(), Number(r.present), r.count ?? null, r.confidence ?? null, Number(r.calibrated ?? false), r.lower_count ?? null, r.upper_count ?? null, JSON.stringify(r.positions ?? []), r.duration_seconds ?? 0, r.event_type ?? 'reading');
-  const isNewer = !previous || r.captured_at >= previous.captured_at;
-  if (result.changes && isNewer && room.restricted && r.present && (!previous || !previous.present || r.event_type === 'entry')) {
-    db.prepare('INSERT INTO alerts (id,room_id,source,detected_at,captured_at,message) VALUES (?,?,?,?,?,?)').run(randomUUID(), room.id, r.source, now(), r.captured_at, 'Occupancy detected in a restricted room');
+export function insertReading(db, r) {
+  // Ensure the room exists and obtain its restricted status.
+  const room = db.prepare(`
+    SELECT *
+    FROM rooms
+    WHERE id = ?
+  `).get(r.room_id);
+
+  if (!room) {
+    throw new Error('Room not found.');
   }
-  return { duplicate: result.changes === 0 };
+
+  // If supplied, ensure the cluster belongs to this room.
+  if (r.cluster_id != null) {
+    const cluster = db.prepare(`
+      SELECT id
+      FROM clusters
+      WHERE id = ?
+        AND room_id = ?
+    `).get(r.cluster_id, r.room_id);
+
+    if (!cluster) {
+      throw new Error(
+        'Cluster not found in the specified room.'
+      );
+    }
+  }
+
+  // If supplied, ensure the sensor belongs to a cluster
+  // associated with this room.
+  if (r.sensor_id != null) {
+    const sensor = db.prepare(`
+      SELECT sensors.id
+      FROM sensors
+      JOIN clusters
+        ON clusters.id = sensors.cluster_id
+      WHERE sensors.id = ?
+        AND clusters.room_id = ?
+    `).get(r.sensor_id, r.room_id);
+
+    if (!sensor) {
+      throw new Error(
+        'Sensor not found in the specified room.'
+      );
+    }
+  }
+
+  // Prevent duplicate events. event_id is not currently
+  // declared UNIQUE in the schema.
+  const existing = db.prepare(`
+    SELECT id
+    FROM readings
+    WHERE event_id = ?
+  `).get(r.event_id);
+
+  if (existing) {
+    return { duplicate: true };
+  }
+
+  // Find the most recent reading for this room and source.
+  const previous = db.prepare(`
+    SELECT *
+    FROM readings
+    WHERE room_id = ?
+      AND source = ?
+    ORDER BY captured_at DESC, id DESC
+    LIMIT 1
+  `).get(r.room_id, r.source);
+
+  const receivedAt = now();
+
+  db.prepare(`
+    INSERT INTO readings (
+      cluster_id,
+      event_id,
+      room_id,
+      sensor_id,
+      source,
+      captured_at,
+      received_at,
+      present,
+      count,
+      confidence,
+      lower_count,
+      upper_count,
+      positions,
+      duration_seconds,
+      event_type
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    r.cluster_id ?? null,
+    r.event_id,
+    r.room_id,
+    r.sensor_id ?? null,
+    r.source,
+    r.captured_at,
+    receivedAt,
+    Number(r.present),
+    r.count ?? null,
+    r.confidence ?? null,
+    r.lower_count ?? null,
+    r.upper_count ?? null,
+    JSON.stringify(r.positions ?? []),
+    r.duration_seconds ?? 0,
+    r.event_type ?? 'reading'
+  );
+
+  const isNewer =
+    !previous ||
+    r.captured_at >= previous.captured_at;
+
+  // Generate an alert if occupancy is detected in a
+  // restricted room and the reading represents a new event.
+  if (
+    isNewer &&
+    room.restricted &&
+    r.present &&
+    (
+      !previous ||
+      !previous.present ||
+      r.event_type === 'entry'
+    )
+  ) {
+    db.prepare(`
+      INSERT INTO alerts (
+        id,
+        room_id,
+        source,
+        detected_at,
+        captured_at,
+        message
+      ) VALUES (?, ?, ?, ?, ?, ?)
+    `).run(
+      randomUUID(),
+      room.id,
+      r.source,
+      receivedAt,
+      r.captured_at,
+      'Occupancy detected in a restricted room'
+    );
+  }
+
+  return { duplicate: false };
+}
+
+export function createInitialSetup(
+  db,
+  {
+    email,
+    password,
+    name,
+    buildingName,
+    demo = false
+  }
+) {
+  // Prevent two simultaneous setup requests from creating
+  // multiple initial accounts.
+  db.exec('BEGIN IMMEDIATE');
+
+  try {
+    const existingUser = db.prepare(`
+      SELECT id
+      FROM users
+      LIMIT 1
+    `).get();
+
+    if (existingUser) {
+      throw new Error(
+        'Initial setup is already complete.'
+      );
+    }
+
+    // Create the initial user.
+    const { userId } = createUser(db, {
+      email,
+      password,
+      name
+    });
+
+    // Create the initial building.
+    const buildingId = randomUUID();
+
+    db.prepare(`
+      INSERT INTO buildings (
+        id,
+        name,
+        plan,
+        plan_type
+      ) VALUES (?, ?, NULL, NULL)
+    `).run(
+      buildingId,
+      buildingName.trim()
+    );
+
+    // Associate the user with their building.
+    db.prepare(`
+      INSERT INTO user_buildings (
+        user_id,
+        building_id,
+        role
+      ) VALUES (?, ?, 'owner')
+    `).run(
+      userId,
+      buildingId
+    );
+
+    // Optionally create demo rooms, clusters, sensors,
+    // and historical occupancy readings.
+    if (demo) {
+      seedBuilding(db, buildingId);
+    }
+
+    db.exec('COMMIT');
+
+    return {
+      userId,
+      buildingId
+    };
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 }

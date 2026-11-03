@@ -1,107 +1,186 @@
 import { Router } from 'express';
-import { requireValue } from '../services/requireValue.mjs';
 import { randomUUID } from 'node:crypto';
+import { requireValue, text, geometry } from '../services/requireValue.mjs';
 
 const router = Router();
 
-function buildingFor(db, id, user) {
-  const row = db.prepare(
-    'SELECT id,name,plan_type FROM buildings ' +
-    'WHERE id=? AND client_id=?'
-  ).get(id, user.client_id);
+function buildingFor(db, id, userId) {
+  const row = db.prepare(`
+    SELECT b.id, b.name, b.plan_type, ub.role
+    FROM buildings AS b
+    JOIN user_buildings AS ub
+      ON ub.building_id = b.id
+    WHERE b.id = ?
+      AND ub.user_id = ?
+  `).get(id, userId);
 
-  requireValue(row, 'Building not found.', 404);
+  requireValue(row, 'Building not found.', 404); // 404 error returned to avoid identifying existing buildings to unauthorized users
   return row;
 }
 
-function roomFor(id, user) {
-    const row = db.prepare('SELECT rooms.* FROM rooms ' + 
-      'JOIN buildings ON buildings.id=rooms.building_id ' + 
-      'WHERE rooms.id=? AND buildings.client_id=?'
-    ).get(id, user.client_id);
+function requireRole(building, allowedRoles) {
+  requireValue(
+    allowedRoles.includes(building.role),
+    'You do not have permission to modify this building.',
+    403
+  );
+}
 
-    requireValue(row, 'Room not found.', 404);
-    return row;
-  }
+function roomFor(db, roomId, userId) {
+  const row = db.prepare(`
+    SELECT
+      rooms.*,
+      buildings.name AS building_name,
+      user_buildings.role
+    FROM rooms
+    JOIN buildings
+      ON buildings.id = rooms.building_id
+    JOIN user_buildings
+      ON user_buildings.building_id = buildings.id
+    WHERE rooms.id = ?
+      AND user_buildings.user_id = ?
+  `).get(roomId, userId);
 
-function geometry(body) {
-  const x = normalized(body.x, 'x'), y = normalized(body.y, 'y');
-  const width = normalized(body.width, 'width'), height = normalized(body.height, 'height');
-  requireValue(width >= 0.05 && height >= 0.05 && x + width <= 1.000001 && y + height <= 1.000001, 'The room must fit within the floor plan and be at least 5% wide and tall.');
-  return { x, y, width, height };
+  requireValue(row, 'Room not found.', 404);
+  return row;
 }
 
 router.get('/rooms', (req, res) => {
   const db = req.app.locals.db;
-  const user = req.user;
 
   const building = buildingFor(
     db,
     req.query.building_id,
-    user
+    req.user.id
   );
 
-  const rooms = db.prepare(
-    'SELECT * FROM rooms WHERE building_id=?'
-  ).all(building.id).map(room => ({
+  const rooms = db.prepare(`
+    SELECT *
+    FROM rooms
+    WHERE building_id = ?
+  `).all(building.id).map(room => ({
     ...room,
     restricted: Boolean(room.restricted),
-    sensors: db.prepare(
-      'SELECT * FROM sensors WHERE room_id=?'
-    ).all(room.id)
+    sensors: db.prepare(`
+      SELECT sensors.*, cluster_id
+      FROM sensors
+      JOIN clusters
+        ON clusters.id = sensors.cluster_id
+      WHERE clusters.room_id = ?
+    `).all(room.id)
   }));
 
-  res.json({ rooms });
+  return res.json({ rooms });
 });
 
-router.post('/rooms', (req, res) => {
-  const db = req.app.locals.db;
-  const user = req.user;
+router.post('/rooms', (req, res, next) => {
+  try {
+    const db = req.app.locals.db;
+    const b = req.body;
 
-  const b = req.json(), building = buildingFor(b.building_id, user), g = geometry(b);
-  const name = text(b.name, 'name');
+    const building = buildingFor(
+      db,
+      b.building_id,
+      req.user.id
+    );
 
-  requireValue(Number.isInteger(b.capacity) 
-  && b.capacity >= 1 
-  && b.capacity <= 100_000 
-  && typeof b.restricted === 'boolean', 
-  'Supply a positive capacity and a restriction setting.'
-);
+    requireRole(building, ['owner', 'admin']);
 
-  const id = randomUUID();
-  db.prepare('INSERT INTO rooms VALUES (?,?,?,?,?,?,?,?,?)').run(id, building.id, name, b.capacity, Number(b.restricted), g.x, g.y, g.width, g.height);
-  return response(res, 201, { room: { ...db.prepare('SELECT * FROM rooms WHERE id=?').get(id), restricted: b.restricted, sensors: [] } });
+    const name = text(b.name, 'name');
+    const g = geometry(b);
+
+    requireValue(
+      Number.isInteger(b.capacity) &&
+      b.capacity >= 1 &&
+      b.capacity <= 100_000 &&
+      typeof b.restricted === 'boolean',
+      'Supply a positive capacity and a restriction setting.'
+    );
+
+    const id = randomUUID();
+
+    db.prepare(`
+      INSERT INTO rooms (
+        id, building_id, name, capacity, restricted,
+        x, y, width, height
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id,
+      building.id,
+      name,
+      b.capacity,
+      Number(b.restricted),
+      g.x,
+      g.y,
+      g.width,
+      g.height
+    );
+
+    const room = db.prepare(
+      'SELECT * FROM rooms WHERE id = ?'
+    ).get(id);
+
+    return res.status(201).json({
+      room: {
+        ...room,
+        restricted: Boolean(room.restricted),
+        sensors: []
+      }
+    });
+  } catch (error) {
+    return next(error);
+  }
 });
 
-router.patch('/rooms', (req, res) => {
-  const db = req.app.locals.db;
-  const user = req.user;
-  const body = req.body;
+router.patch('/rooms/:id', (req, res, next) => {
+  try {
+    const db = req.app.locals.db;
+    const b = req.body;
 
-  const room = roomFor(path.split('/').pop(), user), b = req.json(), g = geometry(b);
+    const room = roomFor(
+      db,
+      req.params.id,
+      req.user.id
+    );
 
-  requireValue(Number.isInteger(b.capacity) 
-  && b.capacity >= 1 
-  && b.capacity <= 100_000 
-  && typeof b.restricted === 'boolean', 
-  'Supply a positive capacity and a restriction setting.'
-);
+    requireRole(room, ['owner', 'admin']);
 
-  db.prepare('UPDATE rooms SET name=?,capacity=?,restricted=?,x=?,y=?,width=?,height=? ' + 
-    'WHERE id=?'
-  ).run(
-    text(b.name, 'name'), 
-    b.capacity, 
-    Number(b.restricted), 
-    g.x, 
-    g.y, 
-    g.width, 
-    g.height, 
-    room.id
-  );
-  
-  res.status = 100
-  res.json({ saved: true });
-})
+    const name = text(b.name, 'name');
+    const g = geometry(b);
+
+    requireValue(
+      Number.isInteger(b.capacity) &&
+      b.capacity >= 1 &&
+      b.capacity <= 100_000 &&
+      typeof b.restricted === 'boolean',
+      'Supply a positive capacity and a restriction setting.'
+    );
+
+    db.prepare(`
+      UPDATE rooms
+      SET name = ?,
+          capacity = ?,
+          restricted = ?,
+          x = ?,
+          y = ?,
+          width = ?,
+          height = ?
+      WHERE id = ?
+    `).run(
+      name,
+      b.capacity,
+      Number(b.restricted),
+      g.x,
+      g.y,
+      g.width,
+      g.height,
+      room.id
+    );
+
+    return res.status(200).json({ saved: true });
+  } catch (error) {
+    return next(error);
+  }
+});
 
 export default router;

@@ -8,8 +8,8 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "start": "node --env-file=.env backend/server/index.mjs",
-    "dev": "node --watch --env-file=.env backend/server/index.mjs",
+    "start": "node --env-file-if-exists=.env backend/server/index.mjs",
+    "dev": "node --watch --env-file-if-exists=.env backend/server/index.mjs",
     "test": "node --test backend/tests/*.test.mjs",
     "check": "node backend/scripts/check.mjs",
     "create-client": "node backend/scripts/create-client.mjs",

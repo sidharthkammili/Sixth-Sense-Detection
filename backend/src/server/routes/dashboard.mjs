@@ -1,16 +1,26 @@
 import { Router } from 'express';
 import { requireValue } from '../services/requireValue.mjs';
+import { forecast } from '../prediction.mjs';
 
 const router = Router();
 
-function buildingFor(id, user) {
-    const row = db.prepare('SELECT id,name,plan_type FROM buildings WHERE id=? AND client_id=?').get(id, user.client_id);
+function buildingFor(id, user, db) {
+    const row = db.prepare(`
+      SELECT b.id, b.name, b.plan_type
+      FROM buildings AS b
+      JOIN user_buildings AS ub
+        ON ub.building_id = b.id
+      WHERE ub.user_id = ?  AND ub.building_id = ?
+      `).get(user.id, id)
+
     requireValue(row, 'Building not found.', 404);
     return row;
 }
 
 router.get('/dashboard', (req, res) => {
-    const building = buildingFor(url.searchParams.get('building_id'), user), source = url.searchParams.get('source') || 'demo';
+    const db = req.app.locals.db;
+    const demoEnabled = req.app.locals.demoEnabled;
+    const building = buildingFor(req.query.building_id, req.user, db), source = req.query.source || 'demo';
     requireValue(['demo', 'physical', 'isaac_sim'].includes(source), 'Unknown data source.');
     requireValue(source !== 'demo' || demoEnabled, 'Demo data is disabled.', 403);
 
@@ -40,7 +50,7 @@ router.get('/dashboard', (req, res) => {
         return { ...room, restricted: Boolean(room.restricted), latest: latest ? { ...latest, present: Boolean(latest.present), calibrated: Boolean(latest.calibrated), positions: JSON.parse(latest.positions), age_seconds: age, stale: age > 60 } : null, heatmap: { occupied_minutes: heat.occupied_seconds / 60, observed_minutes: heat.observed_seconds / 60, occupied_fraction: heat.observed_seconds ? heat.occupied_seconds / heat.observed_seconds : null, entry_events: heat.entries } };
     })
     
-    const selected = url.searchParams.get('room_id') || rooms[0]?.id;
+    const selected = req.query.room_id || rooms[0]?.id;
     if (selected) {
         requireValue(rooms.some(r => r.id === selected), 'Room not found.', 404)
     };
@@ -63,15 +73,17 @@ router.get('/dashboard', (req, res) => {
         LIMIT 100`)
         .all(building.id, source);
 
-    return res.status(200).json({ building, source, rooms: enriched, selected_room_id: selected || null, forecast: forecast(history), alerts, updated_at: now() })
+    return res.status(200).json({ building, source, rooms: enriched, selected_room_id: selected || null, forecast: forecast(history), alerts, updated_at: Date.now() })
 });
 
 
 
 router.get('/floor-plan', (req, res) => {
+  const db = req.app.locals.db;
   const building = buildingFor(
     req.query.building_id,
-    req.user
+    req.user,
+    db
   );
 
   const file = db.prepare(
@@ -90,8 +102,9 @@ router.get('/floor-plan', (req, res) => {
 });
 
 router.post('/floor-plan', (req, res) => {
+  const db = req.app.locals.db;
   const b = req.body ?? {};
-  const building = buildingFor(b.building_id, req.user);
+  const building = buildingFor(b.building_id, req.user, db);
 
   requireValue(
     typeof b.data === 'string' &&
@@ -109,7 +122,7 @@ router.post('/floor-plan', (req, res) => {
   const valid =
     b.type === 'image/png'
       ? file.subarray(0, 8).equals(
-          Buffer.from([137, 80, 71, 78, 13, 10, 26, 10])
+          Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
         )
       : file[0] === 255 &&
         file[1] === 216 &&

@@ -20,6 +20,14 @@ The primary objectives are to:
 # the central server then takes in that data_array and formats it
 # ? perhaps it could be useful to format it to a numpy array
 
+# Isaac Sim hits ros -> endpoint
+# Microcontroller just hits the endpoint
+
+
+# *Request API to assign unique identifiers to each sensor
+
+# *Does the ESP32 hit ROS or hit that endpoint
+
 # TODO create a function that will take in some data
 def take_in_data(data):
     return
