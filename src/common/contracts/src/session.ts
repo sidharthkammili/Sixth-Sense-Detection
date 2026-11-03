@@ -6,8 +6,6 @@ export const SessionUserSchema = z.object({
         id: z.string(),
         name: z.string(),
         email: z.string(),
-        //! password_hash in table??
-        //? is it not included because this is only defining the public schema??
 });
 
 
@@ -17,8 +15,8 @@ export const SessionResponseSchema = z.object({
     csrf: z.string().nullable(),
     setup_required: z.boolean(),
     demo_enabled: z.boolean(),
-    //! expires at type??
-    //! token_hash??
+    expires_at: z.iso.datetime(),
+    token: z.base64() // token is 32-bit base64 encoded string
 });
 
 export type SessionResponse = z.infer<typeof SessionResponseSchema>;
@@ -28,8 +26,8 @@ export type SessionResponse = z.infer<typeof SessionResponseSchema>;
 //* router.post('/setup', (req, res, next)
 // Request
 export const SetupPostRequestSchema = z.object({
-    password: z.string(), // do we implement the min/max?
-    email: z.string(),//here as well??
+    password: z.string(), // length requirements handled in endpoint
+    email: z.string(), // validation in endpoint
     name: z.string(),
     building_name: z.string().optional(),
 });
