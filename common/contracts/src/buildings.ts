@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const BuildingsResponseSchema = z.object({
     buildings: z.array(z.object({
-        id: z.number(),
+        id: z.uuid(),
         name: z.string(),
         plan_type: z.string()
     }))

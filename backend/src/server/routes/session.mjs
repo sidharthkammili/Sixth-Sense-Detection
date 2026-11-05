@@ -5,7 +5,7 @@ import {
   verifyPassword,
   hash,
   createInitialSetup
-} from '../store.mjs';
+} from '../store.js';
 import { randomBytes } from 'node:crypto';
 
 const router = Router();
@@ -60,16 +60,16 @@ router.post('/setup', (req, res, next) => {
       'Enter a valid email address.'
     );
 
-    const created = createInitialSetup(db, {
-      email: b.email,
-      password: b.password,
-      name: text(b.name, 'name'),
-      buildingName: text(
+    const created = createInitialSetup(db,
+      b.email,
+      b.password,
+      text(b.name, 'name'),
+      text(
         b.building_name || 'Sample building',
         'building_name'
       ),
-      demo: req.app.locals.demoEnabled
-    });
+      req.app.locals.demoEnabled
+    );
 
     const session = sessionHeaders(
       created.userId,

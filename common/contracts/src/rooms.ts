@@ -1,6 +1,7 @@
 import { z } from "zod"
 
-export const FloorPlanPostRequestSchema = z.object({
+export const RoomSchema = z.object({
+    room_id: z.number(),
     building_id: z.number(),
     name: z.string(),
     x: z.number(),
@@ -9,19 +10,14 @@ export const FloorPlanPostRequestSchema = z.object({
     height: z.number(),
     capacity: z.number(),
     restricted: z.boolean()
-});
+})
+
+export type Room = z.infer<typeof RoomSchema>;
+
+export const FloorPlanPostRequestSchema = RoomSchema.omit({room_id: true});
 
 export type FloorPlanPostRequest = z.infer<typeof FloorPlanPostRequestSchema>;
 
-export const FloorPlanPatchRequestSchema = z.object({
-    building_id: z.number().optional(),
-    name: z.string().optional(),
-    x: z.number().optional(),
-    y: z.number().optional(),
-    width: z.number().optional(),
-    height: z.number().optional(),
-    capacity: z.number().optional(),
-    restricted: z.boolean().optional()
-});
+export const FloorPlanPatchRequestSchema = RoomSchema.omit({room_id: true}).partial();
 
 export type FloorPlanPatchRequest = z.infer<typeof FloorPlanPatchRequestSchema>;

@@ -1,8 +1,8 @@
 {
   "files": [],
   "references": [
+    { "path": "./common/contracts"},
     { "path": "./backend" },
     { "path": "./frontend" },
-    { "path": "./common/contracts"}
   ]
 }

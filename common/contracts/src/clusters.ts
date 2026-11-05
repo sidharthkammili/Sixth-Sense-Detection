@@ -8,7 +8,7 @@ export const SensorRequestSchema = z.object({
 });
 
 export const SensorResponseSchema = z.object({
-  id: z.string(),
+  id: z.uuid(),
   type: z.string(),
   name: z.string(),
   x: z.number(),

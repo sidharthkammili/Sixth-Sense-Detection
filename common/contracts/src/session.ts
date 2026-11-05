@@ -2,16 +2,18 @@ import { z } from "zod";
 
 
 //*User Schema is used multiple times so create a seperate object
-export const SessionUserSchema = z.object({
+export const UserSchema = z.object({
         id: z.string(),
         name: z.string(),
         email: z.string(),
 });
 
+export type User = z.infer<typeof UserSchema> 
+
 
 //* router.get('/session', optionalAuthenticate, (req, res)
 export const SessionResponseSchema = z.object({
-    user: SessionUserSchema.nullable(),
+    user: UserSchema.nullable(),
     csrf: z.string().nullable(),
     setup_required: z.boolean(),
     demo_enabled: z.boolean(),
@@ -36,7 +38,7 @@ export type SetupPostRequest = z.infer<typeof SetupPostRequestSchema>;
 
 // Response
 export const SetupPostResponseSchema = z.object({
-    user: SessionUserSchema,
+    user: UserSchema,
     csrf: z.string(),
 });
 

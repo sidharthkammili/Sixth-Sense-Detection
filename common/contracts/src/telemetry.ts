@@ -2,11 +2,12 @@
 import { z } from "zod";
 
 export const SensorReadingSchema = z.object({
-  event_id: z.string(),
-  room_id: z.string(),
+  event_id: z.uuid(),
+  room_id: z.uuid(),
+  cluster_id: z.uuid(),
   source: z.string(),
-  sensor_id: z.string(),
-  temperature: z.number(),
+  sensor_id: z.uuid(),
+  temperature: z.number().optional(),
   present: z.number(),
   count: z.number().optional(),
   confidence: z.number().optional(),
