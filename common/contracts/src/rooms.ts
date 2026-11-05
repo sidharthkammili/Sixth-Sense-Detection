@@ -21,3 +21,18 @@ export type FloorPlanPostRequest = z.infer<typeof FloorPlanPostRequestSchema>;
 export const FloorPlanPatchRequestSchema = RoomSchema.omit({room_id: true}).partial();
 
 export type FloorPlanPatchRequest = z.infer<typeof FloorPlanPatchRequestSchema>;
+
+// TODO router.get('/floor-plan', (req, res)
+// response
+export const FloorPlanGetResponseSchema = z.object({
+    // TODO fill in response body for this endpoint
+});
+
+export type FloorPlanGetResponse = z.infer<typeof FloorPlanGetResponseSchema>;
+
+// response
+export const FloorPlanPostResponseSchema = z.object({
+    // TODO fill in response body for this endpoint
+});
+
+export type FloorPlanPostResponse = z.infer<typeof FloorPlanPostResponseSchema>;

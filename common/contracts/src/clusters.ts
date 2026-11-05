@@ -1,27 +1,26 @@
 import { z } from "zod";
 
-export const SensorRequestSchema = z.object({
-  type: z.string(),
-  x: z.number(),
-  y: z.number(),
-  rotation: z.number(),
-});
-
-export const SensorResponseSchema = z.object({
+export const SensorSchema = z.object({
   id: z.uuid(),
   type: z.string(),
   name: z.string(),
   x: z.number(),
   y: z.number(),
   rotation: z.number(),
-});
+})
+
+export type Sensor = z.infer<typeof SensorSchema>;
+
+export const SensorRequestSchema = SensorSchema.omit({id: true, name: true});
+
+export const SensorResponseSchema = SensorSchema;
 
 export const ClusterResponseSchema = z.object({
   id: z.string(),
   cluster_identifier: z.string(),
   room_id: z.string(),
   enabled: z.boolean(),
-  sensors: z.array(SensorResponseSchema),
+  sensors: z.array(SensorSchema),
 });
 
 //* router.post('/clusters', authenticate, (req, res, next)
