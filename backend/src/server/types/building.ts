@@ -1,0 +1,1 @@
+export type BuildingRole = 'owner' | 'admin' | 'member'
