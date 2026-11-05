@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { openStore } from '../server/store.mjs';
+import { openStore } from '../server/store.js';
 import { clusterPayload, clusterVersion, roomsWithClusters } from '../../frontend/public/clusters.mjs';
 
 test('frontend creates numeric complete rosters and rejects duplicates/out-of-room poses', () => {

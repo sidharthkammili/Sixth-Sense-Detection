@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { now } from '../store.mjs';
+import { now } from '../store.js';
 import { requireValue } from '../services/requireValue.mjs';
 
 const router = Router();

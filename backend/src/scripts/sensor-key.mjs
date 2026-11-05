@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { root } from '../server/index.mjs';
-import { openStore, hash, verifyPassword } from '../server/store.mjs';
+import { openStore, hash, verifyPassword } from '../server/store.js';
 import { readPassword } from './password.mjs';
 const [email] = process.argv.slice(2);
 if (!email) { console.error('Usage: npm run sensor-key -- client@example.com'); process.exit(1); }

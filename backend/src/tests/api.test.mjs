@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createUser, insertReading } from '../server/store.mjs';
+import { createUser, insertReading } from '../server/store.js';
 import { workspace, pose } from './helpers/workspace.mjs';
 
 test('cluster API uses complete rosters, one sensor per type, and room ownership', async t => {

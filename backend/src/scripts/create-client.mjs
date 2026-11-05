@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { root } from '../server/index.mjs';
-import { openStore, createClient } from '../server/store.mjs';
+import { openStore, createClient } from '../server/store.js';
 import { readPassword } from './password.mjs';
 const [email, name = 'Client', buildingName = 'Client building'] = process.argv.slice(2);
 if (!email) { console.error('Usage: npm run create-client -- client@example.com "Client name" "Building name"'); process.exit(1); }

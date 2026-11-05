@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { hash, insertReading } from '../store.mjs';
+import { hash, insertReading } from '../store.js';
 import { requireValue } from '../services/requireValue.mjs';
 import { authenticateCluster } from '../middleware/auth.mjs';
 

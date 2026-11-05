@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 import { existsSync } from 'node:fs';
 
-import { openStore } from './store.mjs';
+import { openStore } from './store.js';
 import { HttpError } from './types/errors/http-error.js';
 
 import sessionRouter from './routes/session.mjs';
