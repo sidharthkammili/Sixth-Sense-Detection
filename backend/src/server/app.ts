@@ -5,6 +5,7 @@ import { dirname } from 'node:path';
 import { existsSync } from 'node:fs';
 
 import { openStore } from './store.mjs';
+import { HttpError } from './types/errors/http-error.js';
 
 import sessionRouter from './routes/session.mjs';
 import telemetryRouter from './routes/telemetry.mjs';
@@ -51,16 +52,16 @@ export function createApplication({
   });
 
   app.use((req, res, next) => {
-    if (req.get('origin') && !['GET', 'HEAD'].includes(req.method)) {
+    const origin = req.get('origin');
+    const host = req.get('host');
+    if (origin && !['GET', 'HEAD'].includes(req.method)) {
       try {
-        if (new URL(req.get('origin')).host !== req.get('host')) {
-          const error = new Error('Cross-origin requests are not allowed.');
-          error.status = 403;
+        if (new URL(origin).host !== host) {
+          const error = new HttpError(403, 'Cross-origin requests are not allowed.');
           return next(error);
         }
       } catch {
-        const error = new Error('Invalid Origin header.');
-        error.status = 400;
+        const error = new HttpError(400, 'Invalid Origin header.')
         return next(error);
       }
     }
@@ -70,8 +71,8 @@ export function createApplication({
   app.use(express.json({ limit: '7500000' }));
   app.use((req, res, next) => {
     if (req.body !== undefined && (!req.body || typeof req.body !== 'object' || Array.isArray(req.body))) {
-      const error = new Error('A JSON object is required.');
-      error.status = 400;
+      const error = new HttpError(400, 'A JSON object is required.');
+
       return next(error);
     }
     next();
@@ -107,9 +108,7 @@ export function createApplication({
 
   // Unknown requests and errors must be handled last.
   app.use((req, res, next) => {
-    const error = new Error('Endpoint not found.');
-    error.status = 404;
-    next(error);
+    next(new HttpError(404, 'Endpoint not found.'));
   });
 
   app.use(errorHandler);

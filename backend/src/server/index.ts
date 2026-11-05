@@ -1,6 +1,6 @@
 // New index uses app.mjs
 
-import { createApplication } from './app.mjs';
+import { createApplication } from './app.js';
 
 const { app, db } = createApplication();
 

@@ -10,3 +10,4 @@ coverage/
 screenshots/
 .vscode
 dist/
+*.tsbuildinfo
