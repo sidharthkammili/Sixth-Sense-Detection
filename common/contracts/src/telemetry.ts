@@ -30,3 +30,11 @@ export const CreateSensorReadingSchema =
 
 export type CreateSensorReading =
   z.infer<typeof CreateSensorReadingSchema>;
+
+  export const TelemetrySchema = z.object({
+    id: z.number(),
+    captured_at: z.number(),
+    received_at: z.number(),
+    awake: z.number(),
+    payload: z.string()
+  })
