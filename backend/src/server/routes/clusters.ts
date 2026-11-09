@@ -13,6 +13,7 @@ import { SensorType } from '../types/sensor.js';
 const router = Router();
 
 const EDIT_ROLES = new Set(['owner', 'admin']);
+const SENSOR_TYPES = ['mmwave', 'husky', 'thermal'];
 
 interface EditableRoomRow {
     id: UUID,
