@@ -8,8 +8,10 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "start": "node --env-file-if-exists=.env backend/server/index.mjs",
-    "dev": "node --watch --env-file-if-exists=.env backend/server/index.mjs",
+    "build": "npm run build --workspace=@ssd/backend",
+    "typecheck": "npm run typecheck --workspace=@ssd/backend",
+    "start": "node --env-file-if-exists=.env backend/dist/server/index.js",
+    "dev": "npm run dev --workspace=@ssd/backend",
     "test": "node --test backend/tests/*.test.mjs",
     "check": "node backend/scripts/check.mjs",
     "create-client": "node backend/scripts/create-client.mjs",
