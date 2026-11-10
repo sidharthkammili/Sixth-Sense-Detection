@@ -5,6 +5,8 @@ export const SensorSchema = z.object({
   type: z.enum(['mmwave', 'husky', 'thermal']),
   x: z.number().min(0).max(1),
   y: z.number().min(0).max(1),
+  z: z.number().min(0).max(1),
+  pitch: z.number().min(0).lt(360),
   rotation: z.number().min(0).lt(360)
 })
 

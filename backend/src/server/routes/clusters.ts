@@ -167,14 +167,18 @@ function syncSensors(db: DatabaseSync, clusterId: string, sensors: ClusterSensor
             type,
             x,
             y,
+            z,
+            pitch,
             rotation,
             enabled
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ? 1)
         ON CONFLICT(cluster_id, type)
         DO UPDATE SET
             x = excluded.x,
             y = excluded.y,
+            z = excluded.z,
+            pitch = excluded.pitch,
             rotation = excluded.rotation,
             enabled = 1
     `);
@@ -195,6 +199,8 @@ function syncSensors(db: DatabaseSync, clusterId: string, sensors: ClusterSensor
             sensor.type,
             sensor.x,
             sensor.y,
+            sensor.z,
+            sensor.pitch,
             sensor.rotation
         );
     }
@@ -219,15 +225,19 @@ function createSensor(db: DatabaseSync, clusterId: UUID, type: SensorType) {
             type,
             x,
             y,
+            z,
+            pitch,
             rotation,
             enabled
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
     `).run(
         sensorId,
         clusterId,
         `${type} sensor`,
         type,
+        0,
+        0,
         0,
         0,
         0

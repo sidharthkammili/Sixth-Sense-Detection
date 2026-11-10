@@ -65,6 +65,7 @@ export function openStore(directory: string) {
       restricted INTEGER NOT NULL DEFAULT 0,
       x REAL NOT NULL,
       y REAL NOT NULL,
+      z REAL NOT NULL,
       width REAL NOT NULL,
       height REAL NOT NULL
     );
@@ -84,6 +85,8 @@ export function openStore(directory: string) {
       type TEXT NOT NULL,
       x REAL NOT NULL,
       y REAL NOT NULL,
+      z REAL NOT NULL,
+      pitch REAL NOT NULL,
       rotation REAL NOT NULL,
 
       UNIQUE(cluster_id, type)
