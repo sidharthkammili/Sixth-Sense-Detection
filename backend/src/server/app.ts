@@ -18,7 +18,7 @@ import demoRouter from './routes/demo.mjs';
 import clusterRouter from './routes/clusters.js';
 
 import { authenticate } from './middleware/auth.js';
-import { errorHandler } from './middleware/error-handler.mjs';
+import { errorHandler } from './middleware/error-handler.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 

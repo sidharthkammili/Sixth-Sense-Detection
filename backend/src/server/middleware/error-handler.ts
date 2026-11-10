@@ -2,7 +2,7 @@ import { ZodError } from 'zod'
 import { Request, Response, NextFunction } from 'express';
 import { HttpError } from '../../types/errors/http-error.js';
 
-export function errorHandler(error: ZodError | HttpError, req: Request, res: Response, next: NextFunction) {
+export function errorHandler(error: Error, req: Request, res: Response, next: NextFunction) {
   if (res.headersSent) {
     return next(error);
   }
@@ -17,17 +17,17 @@ export function errorHandler(error: ZodError | HttpError, req: Request, res: Res
       });
   }
 
-  const status =
-    error.status ||
-    (error instanceof URIError ||
-     error instanceof SyntaxError ? 400 : 500);
+  if (!(error instanceof HttpError)) {
+    console.error('Server Error: ', error.message);
+    return res.status(500).json({error: 'The request could not be completed'});
+  }
 
-  if (status === 500) {
+  if (error.status === 500) {
     console.error('Request failed:', error.message);
   }
 
-  res.status(status).json({
-    error: status === 500
+  res.status(error.status).json({
+    error: error.status === 500
       ? 'The request could not be completed.'
       : error.message
   });
