@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { hash, insertReading } from '../store.js';
 import { requireValue } from '../services/requireValue.mjs';
-import { authenticateCluster } from '../middleware/auth.mjs';
+import { authenticateCluster } from '../middleware/auth.js';
 
 const router = Router();
 

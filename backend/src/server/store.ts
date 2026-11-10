@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import type { User, SensorReading } from '@ssd/contracts';
 import { type UUID } from 'node:crypto';
-import { type SeedData } from './types/demo.js';
+import { type SeedData } from '../types/demo.js';
 
 export const now = () => new Date().toISOString();
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');

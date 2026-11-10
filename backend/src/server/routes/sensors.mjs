@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 
 import { requireValue } from '../services/requireValue.mjs';
-import { authenticate } from '../middleware/auth.mjs';
+import { authenticate } from '../middleware/auth.js';
 
 const router = Router();
 
