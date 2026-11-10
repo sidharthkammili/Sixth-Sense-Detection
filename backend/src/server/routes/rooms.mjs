@@ -73,6 +73,7 @@ router.get('/rooms', (req, res) => {
   return res.json({ rooms });
 });
 
+//TODO: add room z value
 router.post('/rooms', (req, res, next) => {
   try {
     const db = req.app.locals.db;

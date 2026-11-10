@@ -2,14 +2,14 @@ import { Router } from 'express';
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import { hash } from '../store.js';
-import { requireValue } from '../services/requireValue.mjs';
-import { authenticate } from '../middleware/auth.mjs';
+import { requireValue } from '../services/requireValue.js';
+import { authenticate } from '../middleware/auth.js';
 import { DatabaseSync } from 'node:sqlite';
 
 import type { UUID } from 'node:crypto';
-import type { BuildingRole } from '../types/building.js';
-import type { Sensor } from '@ssd/contracts';
-import { SensorType } from '../types/sensor.js';
+import type { BuildingRole } from '../../types/building.js';
+import { Sensor, ClusterPostRequestSchema, ClusterPatchRequestSchema, ClusterSensorConfig } from '@ssd/contracts';
+import { SensorType } from '../../types/sensor.js';
 const router = Router();
 
 const EDIT_ROLES = new Set(['owner', 'admin']);
@@ -33,11 +33,18 @@ interface ClusterRow {
     building_id: UUID
 }
 
+interface ClusterListRow {
+    id: UUID;
+    cluster_identifier: string;
+    room_id: UUID;
+    enabled: number; // SQLite INTEGER boolean
+}
+
 /**
  * Verify that a room exists and the user has permission to manage
  * clusters in its building.
  */
-function getEditableRoom(db: DatabaseSync, roomId: UUID, userId: UUID) {
+function getEditableRoom(db: DatabaseSync, roomId: string, userId: string) {
     const room = db.prepare(`
         SELECT
             r.id,
@@ -49,7 +56,6 @@ function getEditableRoom(db: DatabaseSync, roomId: UUID, userId: UUID) {
         WHERE r.id = ?
           AND ub.user_id = ?
     `).get(roomId, userId) as unknown as EditableRoomRow | undefined;
-    // TODO: fix requirevalue
 
     requireValue(
         room,
@@ -127,7 +133,7 @@ function validateSensors(sensors: Sensor[]) {
 
 }
 
-function syncSensors(db: DatabaseSync, clusterId: UUID, sensors: Sensor[]) {
+function syncSensors(db: DatabaseSync, clusterId: string, sensors: ClusterSensorConfig[]) {
     const desiredTypes = new Set(sensors.map(sensor => sensor.type));
 
     const existingSensors = db.prepare(`
@@ -135,6 +141,12 @@ function syncSensors(db: DatabaseSync, clusterId: UUID, sensors: Sensor[]) {
         FROM sensors
         WHERE cluster_id = ?
     `).all(clusterId) as unknown as ClusterSensorRow[] | undefined;
+
+    requireValue(
+        existingSensors,
+        "No sensors found for cluster of id: " + clusterId,
+        500
+    )
 
     const existingTypes = new Set(
         existingSensors.map(sensor => sensor.type)
@@ -155,14 +167,18 @@ function syncSensors(db: DatabaseSync, clusterId: UUID, sensors: Sensor[]) {
             type,
             x,
             y,
+            z,
+            pitch,
             rotation,
             enabled
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ? 1)
         ON CONFLICT(cluster_id, type)
         DO UPDATE SET
             x = excluded.x,
             y = excluded.y,
+            z = excluded.z,
+            pitch = excluded.pitch,
             rotation = excluded.rotation,
             enabled = 1
     `);
@@ -183,6 +199,8 @@ function syncSensors(db: DatabaseSync, clusterId: UUID, sensors: Sensor[]) {
             sensor.type,
             sensor.x,
             sensor.y,
+            sensor.z,
+            sensor.pitch,
             sensor.rotation
         );
     }
@@ -207,15 +225,19 @@ function createSensor(db: DatabaseSync, clusterId: UUID, type: SensorType) {
             type,
             x,
             y,
+            z,
+            pitch,
             rotation,
             enabled
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
     `).run(
         sensorId,
         clusterId,
         `${type} sensor`,
         type,
+        0,
+        0,
         0,
         0,
         0
@@ -236,6 +258,12 @@ function syncSensorTypes(db: DatabaseSync, clusterId: UUID, sensorTypes: SensorT
         FROM sensors
         WHERE cluster_id = ?
     `).all(clusterId) as unknown as ClusterSensorRow[] | undefined;
+
+    requireValue(
+        existingSensors,
+        "No sensors found for cluster of id: " + clusterId,
+        500
+    )
 
     const existingTypes = new Set(
         existingSensors.map(sensor => sensor.type)
@@ -273,7 +301,7 @@ function syncSensorTypes(db: DatabaseSync, clusterId: UUID, sensorTypes: SensorT
 /**
  * Return the cluster's current configuration.
  */
-function getClusterDetails(db: DatabaseSync, clusterId: UUID) {
+function getClusterDetails(db: DatabaseSync, clusterId: string) {
     const cluster = db.prepare(`
         SELECT
             id,
@@ -304,8 +332,12 @@ function getClusterDetails(db: DatabaseSync, clusterId: UUID) {
 
 /**
  * Execute a synchronous SQLite transaction and roll it back on failure.
+ * Transaction callbacks must be syncronous
  */
-function transaction(db: DatabaseSync, callback) {
+function transaction<T>(
+    db: DatabaseSync,
+    callback: () => T
+): T {
     db.exec('BEGIN IMMEDIATE');
 
     try {
@@ -325,34 +357,19 @@ function transaction(db: DatabaseSync, callback) {
  */
 router.post('/clusters', authenticate, (req, res, next) => {
     try {
+        requireValue(req.user, "Not authenticatied, please refresh the page", 401);
+
         const db = req.app.locals.db;
         const userId = req.user.id;
 
         const {
             cluster_identifier: clusterIdentifier,
             room_id: roomId,
-            sensors: requestedSensors
-        } = req.body ?? {};
-
-        requireValue(
-            typeof clusterIdentifier === 'string' &&
-            clusterIdentifier.trim().length > 0 &&
-            clusterIdentifier.trim().length <= 100,
-            'cluster_identifier must be a nonempty string of at most 100 characters.'
-        );
-
-        requireValue(
-            typeof roomId === 'string' &&
-            roomId.trim().length > 0,
-            'room_id must be a nonempty string.'
-        );
-
-        const normalizedIdentifier = clusterIdentifier.trim();
-        const normalizedRoomId = roomId.trim();
-        const sensors = validateSensors(requestedSensors);
+            sensors
+        } = ClusterPostRequestSchema.parse(req.body);
 
         // Check the target room and user's permissions.
-        getEditableRoom(db, normalizedRoomId, userId);
+        getEditableRoom(db, roomId, userId);
 
         // Give each cluster a unique, unpredictable hardware credential.
         const clusterId = randomUUID();
@@ -364,7 +381,7 @@ router.post('/clusters', authenticate, (req, res, next) => {
                 SELECT id
                 FROM clusters
                 WHERE cluster_identifier = ?
-            `).get(normalizedIdentifier);
+            `).get(clusterIdentifier);
 
             requireValue(
                 !existing,
@@ -383,8 +400,8 @@ router.post('/clusters', authenticate, (req, res, next) => {
                 VALUES (?, ?, ?, ?, 1)
             `).run(
                 clusterId,
-                normalizedIdentifier,
-                normalizedRoomId,
+                clusterIdentifier,
+                roomId,
                 credentialHash
             );
 
@@ -410,22 +427,14 @@ router.post('/clusters', authenticate, (req, res, next) => {
  */
 router.patch('/clusters/:id', authenticate, (req, res, next) => {
     try {
+        requireValue(req.user, "Not authenticatied, please refresh the page", 401);
         const db = req.app.locals.db;
         const userId = req.user.id;
-        const clusterId = req.params.id;
-        const body = req.body ?? {};
-
-        const allowedFields = new Set(['room_id', 'sensors']);
-
-        requireValue(
-            Object.keys(body).every(key => allowedFields.has(key)),
-            'Only room_id and sensors may be updated.'
-        );
-
-        requireValue(
-            Object.hasOwn(body, 'sensors'),
-            'Provide the complete sensors array, including every sensor to keep.'
-        );
+        const clusterId = req.params.id[0];
+        const {
+            room_id: roomId,
+            sensors
+        } = ClusterPatchRequestSchema.parse(req.body);
 
         const currentCluster = db.prepare(`
             SELECT
@@ -451,24 +460,10 @@ router.patch('/clusters/:id', authenticate, (req, res, next) => {
 
         let targetRoomId = currentCluster.room_id;
 
-        if (Object.hasOwn(body, 'room_id')) {
-            requireValue(
-                typeof body.room_id === 'string' &&
-                body.room_id.trim().length > 0,
-                'room_id must be a nonempty string.'
-            );
-
-            targetRoomId = body.room_id.trim();
-
+        if (roomId != null) {
             // This also checks permissions if the target room is in
             // a different building.
-            getEditableRoom(db, targetRoomId, userId);
-        }
-
-        let sensors: Sensor[];
-
-        if (Object.hasOwn(body, 'sensors')) {
-            sensors = validateSensors(body.sensors);
+            getEditableRoom(db, roomId, userId);
         }
 
         transaction(db, () => {
@@ -495,6 +490,7 @@ router.patch('/clusters/:id', authenticate, (req, res, next) => {
 
 router.get('/clusters', authenticate, (req, res, next) => {
   const db = req.app.locals.db;
+  requireValue(req.user, "Not authenticatied, please refresh the page", 401);
 
   try {
     requireValue(typeof req.query.building_id === 'string' && req.query.building_id.length > 0, 'building_id is required.');
@@ -511,7 +507,7 @@ router.get('/clusters', authenticate, (req, res, next) => {
       JOIN user_buildings ub ON ub.building_id = r.building_id
       WHERE r.building_id = ? AND ub.user_id = ?
       ORDER BY c.cluster_identifier
-    `).all(req.query.building_id, req.user.id);
+    `).all(req.query.building_id, req.user.id) as unknown as ClusterListRow[];
 
     const result = clusters.map(cluster => ({
       ...cluster,

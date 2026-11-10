@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 import { existsSync } from 'node:fs';
 
 import { openStore } from './store.js';
-import { HttpError } from './types/errors/http-error.js';
+import { HttpError } from '../types/errors/http-error.js';
 
 import sessionRouter from './routes/session.mjs';
 import telemetryRouter from './routes/telemetry.mjs';
@@ -13,11 +13,11 @@ import buildingsRouter from './routes/buildings.mjs';
 import roomsRouter from './routes/rooms.mjs';
 import sensorsRouter from './routes/sensors.mjs';
 import dashboardRouter from './routes/dashboard.mjs';
-import alertsRouter from './routes/alerts.mjs';
+import alertsRouter from './routes/alerts.js';
 import demoRouter from './routes/demo.mjs';
-import clusterRouter from './routes/clusters.mjs';
+import clusterRouter from './routes/clusters.js';
 
-import { authenticate } from './middleware/auth.mjs';
+import { authenticate } from './middleware/auth.js';
 import { errorHandler } from './middleware/error-handler.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');

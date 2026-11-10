@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import type { User, SensorReading } from '@ssd/contracts';
 import { type UUID } from 'node:crypto';
-import { type SeedData } from './types/demo.js';
+import { type SeedData } from '../types/demo.js';
 
 export const now = () => new Date().toISOString();
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -65,6 +65,7 @@ export function openStore(directory: string) {
       restricted INTEGER NOT NULL DEFAULT 0,
       x REAL NOT NULL,
       y REAL NOT NULL,
+      z REAL NOT NULL,
       width REAL NOT NULL,
       height REAL NOT NULL
     );
@@ -84,6 +85,8 @@ export function openStore(directory: string) {
       type TEXT NOT NULL,
       x REAL NOT NULL,
       y REAL NOT NULL,
+      z REAL NOT NULL,
+      pitch REAL NOT NULL,
       rotation REAL NOT NULL,
 
       UNIQUE(cluster_id, type)

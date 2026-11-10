@@ -1,7 +1,12 @@
 import { timingSafeEqual } from 'node:crypto';
-import { hash } from '../store.mjs';
+import { hash } from '../store.js';
+import { Request } from 'express';
+import { HttpError } from '../../types/errors/http-error.js';
+import { NextFunction } from 'express-serve-static-core';
 
-function findSession(req) {
+import type { RequestHandler } from 'express';
+
+function findSession(req: Request) {
     const db = req.app.locals.db;
 
     const cookie = req.headers.cookie
@@ -28,7 +33,7 @@ function findSession(req) {
     `).get(hash(cookie), Date.now()) ?? null;
 }
 
-function safeEqual(a, b) {
+function safeEqual(a: unknown, b: unknown) {
     if (typeof a !== 'string' || typeof b !== 'string') {
         return false;
     }
@@ -40,7 +45,7 @@ function safeEqual(a, b) {
         timingSafeEqual(left, right);
 }
 
-export function optionalAuthenticate(req, res, next) {
+export const optionalAuthenticate: RequestHandler = (req, res, next) => {
     try {
         const session = findSession(req);
 
@@ -60,15 +65,15 @@ export function optionalAuthenticate(req, res, next) {
     }
 }
 
-export function authenticate(req, res, next) {
+export const authenticate: RequestHandler = (req, res, next) => {
     try {
         const session = findSession(req);
 
         if (!session) {
-            const error = new Error(
+            const error = new HttpError(
+                401,
                 'Please sign in or refresh your session.'
             );
-            error.status = 401;
             throw error;
         }
 
@@ -76,10 +81,10 @@ export function authenticate(req, res, next) {
             !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
             !safeEqual(req.get('x-csrf-token'), session.csrf)
         ) {
-            const error = new Error(
+            const error = new HttpError(
+                403,
                 'Refresh the page and try again.'
             );
-            error.status = 403;
             throw error;
         }
 
@@ -97,7 +102,7 @@ export function authenticate(req, res, next) {
     }
 }
 
-export function authenticateCluster(req, res, next) {
+export const authenticateCluster: RequestHandler = (req, res, next) => {
     try {
         const db = req.app.locals.db;
         const credential = req.get('x-cluster-key');
@@ -107,10 +112,10 @@ export function authenticateCluster(req, res, next) {
             credential.length === 0 ||
             credential.length > 200
         ) {
-            const error = new Error(
+            const error = new HttpError(
+                401,
                 'Invalid cluster credentials.'
             );
-            error.status = 401;
             throw error;
         }
 
@@ -122,10 +127,10 @@ export function authenticateCluster(req, res, next) {
         `).get(credential); // Use cluster-identifier as credential, to be replaced later
 
         if (!cluster) {
-            const error = new Error(
+            const error = new HttpError(
+                401,
                 'Invalid cluster credentials.'
             );
-            error.status = 401;
             throw error;
         }
 

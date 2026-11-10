@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate, optionalAuthenticate } from '../middleware/auth.mjs';
+import { authenticate, optionalAuthenticate } from '../middleware/auth.js';
 import { requireValue, text } from '../services/requireValue.mjs';
 import {
   verifyPassword,
