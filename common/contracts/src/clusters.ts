@@ -3,9 +3,6 @@ import { z } from "zod";
 export const SensorSchema = z.object({
   id: z.uuid(),
   type: z.enum(['mmwave', 'husky', 'thermal']),
-  x: z.number().min(0).max(1),
-  y: z.number().min(0).max(1),
-  rotation: z.number().min(0).lt(360)
 })
 
 export type Sensor = z.infer<typeof SensorSchema>;
@@ -40,14 +37,25 @@ export const ClusterPostRequestSchema = z.object({
 
                 seen.add(sensor.type);
             });
-        })
+        }),
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    z: z.number().min(0).max(1),
+    pitch: z.number().min(0).lt(360),
+    yaw: z.number().min(0).lt(360)
 }).strict();
 
 export const ClusterSchema = z.object({
   id: z.string(),
-  cluster_identifier: z.string(),
+  cluster_identifier: z.string().trim().min(1).max(100),
+  room_id: z.string().trim().min(1),
   enabled: z.boolean(),
   sensors: z.array(SensorSchema),
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  z: z.number().min(0).max(1),
+  pitch: z.number().min(0).lt(360),
+  yaw: z.number().min(0).lt(360),
 })
 
 export type Cluster = z.infer<typeof ClusterSchema>
