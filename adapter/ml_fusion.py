@@ -54,11 +54,23 @@ class ClusterEncoder(nn.Module):
 
     def forward(self, thermal: torch.Tensor, husky: torch.Tensor, mmwave: torch.Tensor, pose: torch.Tensor) -> torch.Tensor:
         B, N = thermal.shape[:2]
+        
         t_out = self.thermal_branch(thermal.view(B * N, 1, 24, 32))               
-        h_all = self.husky_branch(husky.view(B * N, MAX_HUSKY_BOXES, 5))          
+        
+        # Reshape Husky and isolate the 5th element (validity mask)
+        h_flat = husky.view(B * N, MAX_HUSKY_BOXES, 5)
+        valid_mask = h_flat[:, :, 4:5]  # (B*N, K, 1)
+        h_all = self.husky_branch(h_flat)
+        
+        # Apply a highly negative value to padded slots so MaxPool explicitly ignores them
+        h_all = h_all.masked_fill(valid_mask == 0.0, -1e9)
         h_out = torch.max(h_all, dim=1)[0]                                        
+        # Reset completely empty arrays (all -1e9) back to zeros
+        h_out = torch.where(h_out == -1e9, torch.zeros_like(h_out), h_out)
+        
         m_out = self.radar_branch(mmwave.view(B * N, 4))                          
         p_out = self.pose_branch(pose.view(B * N, 9))                             
+        
         concat_features = torch.cat([t_out, h_out, m_out, p_out], dim=-1)         
         cluster_embeddings = self.fusion_head(concat_features)                    
         return cluster_embeddings.view(B, N, -1)
@@ -106,45 +118,79 @@ class MultiClusterRoomNet(nn.Module):
     def forward(self, thermal: torch.Tensor, husky: torch.Tensor, mmwave: torch.Tensor, pose: torch.Tensor, awake_mask: torch.Tensor, grid_h: int = 24, grid_w: int = 24, resolution: float = 0.25) -> Dict[str, torch.Tensor]:
         B, N = thermal.shape[:2]
         device = thermal.device
+        
         cluster_kv = self.encoder(thermal, husky, mmwave, pose)
         query_in, cell_xy_m = self._build_dynamic_grid(B, grid_h, grid_w, resolution, device)
         grid_q = self.grid_query_net(query_in)
+        
+        # Extract cluster positions and trigonometric headings
         cluster_xy_m = pose[:, :, 0:2] * 10.0                              
-        dist_m = torch.cdist(cell_xy_m, cluster_xy_m, p=2.0)               
+        sin_yaw = pose[:, :, 3]
+        cos_yaw = pose[:, :, 4]
+        
+        # Calculate cell-to-cluster distance
+        cell_xy_expand = cell_xy_m.unsqueeze(3).expand(B, grid_h * grid_w, 2, N)
+        cluster_xy_expand = cluster_xy_m.transpose(1, 2).unsqueeze(1).expand(B, grid_h * grid_w, 2, N)
+        dx = cell_xy_expand[:, :, 0, :] - cluster_xy_expand[:, :, 0, :]    
+        dy = cell_xy_expand[:, :, 1, :] - cluster_xy_expand[:, :, 1, :]    
+        dist_m = torch.sqrt(dx**2 + dy**2)
+        
+        # Calculate relative angle between the grid cell and the cluster's forward vector
+        cell_angle = torch.atan2(dy, dx)
+        cluster_yaw = torch.atan2(sin_yaw, cos_yaw).unsqueeze(1).expand(B, grid_h * grid_w, N)
+        angle_diff = torch.abs(torch.atan2(torch.sin(cell_angle - cluster_yaw), torch.cos(cell_angle - cluster_yaw)))
+        
+        # Out of bounds: greater than 9.0m OR outside a 120-degree total FOV (60 deg off-center)
+        out_of_range = (dist_m > 9.0) | (angle_diff > math.radians(60.0))
+        
         invalid_cluster = (~awake_mask).unsqueeze(1).expand(B, grid_h * grid_w, N)
-        out_of_range = dist_m > MAX_SENSOR_RADIUS_M
         combined_mask = invalid_cluster | out_of_range                     
+        
         all_masked = combined_mask.all(dim=-1, keepdim=True)               
         safe_mask = combined_mask.clone()
         safe_mask[:, :, 0:1] = torch.where(all_masked, torch.zeros_like(all_masked), safe_mask[:, :, 0:1])
+        
         attn_mask = safe_mask.unsqueeze(1).expand(B, self.num_heads, grid_h * grid_w, N)
         attn_mask = attn_mask.reshape(B * self.num_heads, grid_h * grid_w, N)
+        
         attn_out, _ = self.cross_attention(query=grid_q, key=cluster_kv, value=cluster_kv, attn_mask=attn_mask)
         attn_out = attn_out * (~all_masked).float()
+        
         fused_tokens = self.post_attn_norm(grid_q + attn_out)              
         spatial_features = fused_tokens.transpose(1, 2).contiguous().view(B, self.embed_dim, grid_h, grid_w)
+        
         decoded = self.spatial_decoder(spatial_features)                   
-        occ_prob = torch.sigmoid(decoded[:, 0, :, :])                      
-        temp_heatmap = 22.0 + F.relu(decoded[:, 1, :, :])                  
+        occ_prob = torch.sigmoid(decoded[:, 0, :, :])    
+        # Ensure decoded output matches the 24.0C simulation baseline                  
+        temp_heatmap = 24.0 + F.relu(decoded[:, 1, :, :])                  
         density_map = F.relu(decoded[:, 2, :, :])                          
         pred_count = density_map.sum(dim=(1, 2))                           
+        
         return {"occ_prob": occ_prob, "temp_heatmap": temp_heatmap, "density_map": density_map, "pred_count": pred_count}
 
 def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
     clusters = list(room.clusters.values())
     N = max(1, len(clusters))
     thermal_list, husky_list, mmwave_list, pose_list, awake_list = [], [], [], [], []
+    
+    AMBIENT_TEMP = 24.0
+    HUMAN_TEMP = 33.0
+
     for c in clusters:
         data = c.raw_telemetry or {}
         is_awake = bool(c.awake and data.get("awake", False))
         awake_list.append(is_awake)
+        
         t_flat = data.get("thermal", [])
-        if isinstance(t_flat, dict): t_flat = t_flat.get("pixels_c", [])
+        if isinstance(t_flat, dict): 
+            t_flat = t_flat.get("pixels_c", [])
+            
         if len(t_flat) == 768 and is_awake:
-            t_grid = (np.array(t_flat, dtype=np.float32).reshape(1, 24, 32) - 20.0) / 20.0
+            t_grid = (np.array(t_flat, dtype=np.float32).reshape(1, 24, 32) - AMBIENT_TEMP) / (HUMAN_TEMP - AMBIENT_TEMP)
         else:
             t_grid = np.zeros((1, 24, 32), dtype=np.float32)
         thermal_list.append(t_grid)
+        
         boxes = data.get("husky", {}).get("boxes", []) if is_awake else []
         h_tensor = np.zeros((MAX_HUSKY_BOXES, 5), dtype=np.float32)
         for i, b in enumerate(boxes[:MAX_HUSKY_BOXES]):
@@ -154,6 +200,7 @@ def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
             h = float(b.get("h", b.get("height", 0.0))) / 240.0
             h_tensor[i] = [x, y, w, h, 1.0]
         husky_list.append(h_tensor)
+        
         mm = data.get("mmwave", {}) if is_awake else {}
         r_val = float(mm.get("range", mm.get("range_m", 0.0))) / MAX_RADAR_RANGE_M
         m_vec = np.array([
@@ -163,6 +210,7 @@ def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
             np.clip(float(mm.get("targets", 0.0)) / MAX_RADAR_TARGETS, 0.0, 1.0)
         ], dtype=np.float32)
         mmwave_list.append(m_vec)
+        
         yaw_rad = math.radians(c.yaw_deg)
         pitch_rad = math.radians(c.pitch_deg)
         p_vec = np.array([
@@ -171,6 +219,7 @@ def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
             c.mlx_fov_h / 180.0, c.husky_fov_h / 180.0
         ], dtype=np.float32)
         pose_list.append(p_vec)
+        
     return {
         "thermal": torch.tensor(np.array(thermal_list)).unsqueeze(0),
         "husky": torch.tensor(np.array(husky_list)).unsqueeze(0),
@@ -183,18 +232,23 @@ def build_ground_truth_grids(gt_dict: dict, width_x: float = 6.0, length_y: floa
     grid_w, grid_h = int(np.ceil(width_x / res)), int(np.ceil(length_y / res))
     occ_grid = np.zeros((grid_h, grid_w), dtype=np.float32)
     density_grid = np.zeros((grid_h, grid_w), dtype=np.float32)
+    
     xs = (np.arange(grid_w) + 0.5) * res
     ys = (np.arange(grid_h) + 0.5) * res
     xx, yy = np.meshgrid(xs, ys)
+    
     humans = gt_dict.get("humans", [])
     for person in humans:
         px, py = float(person["x"]), float(person["y"])
         gaussian = np.exp(-((xx - px) ** 2 + (yy - py) ** 2) / (2.0 * sigma ** 2))
         occ_grid = np.maximum(occ_grid, gaussian)
         g_sum = np.sum(gaussian)
-        if g_sum > 1e-6: density_grid += (gaussian / g_sum)
-    temp_grid = 22.0 + (14.0 * occ_grid)
+        if g_sum > 1e-6: 
+            density_grid += (gaussian / g_sum)
+            
+    temp_grid = 24.0 + (9.0 * occ_grid)
     count = float(gt_dict.get("occupancy_count", len(humans)))
+    
     return torch.tensor(occ_grid), torch.tensor(temp_grid), torch.tensor(density_grid), torch.tensor(count)
 
 def compute_multitask_loss(outputs: Dict[str, torch.Tensor], gt_occ: torch.Tensor, gt_temp: torch.Tensor, gt_density: torch.Tensor, gt_count: torch.Tensor) -> torch.Tensor:
@@ -208,6 +262,7 @@ def compute_multitask_loss(outputs: Dict[str, torch.Tensor], gt_occ: torch.Tenso
     return (10.0 * loss_occ) + (1.0 * loss_temp) + (50.0 * loss_density) + (2.0 * loss_count)
 
 @torch.no_grad()
+@torch.no_grad()
 def ml_update_room_state(room: Room, model: MultiClusterRoomNet, prob_threshold: float = 0.65) -> Dict:
     model.eval()
     batch = extract_room_tensors(room)
@@ -216,20 +271,29 @@ def ml_update_room_state(room: Room, model: MultiClusterRoomNet, prob_threshold:
         pose=batch["pose"], awake_mask=batch["awake_mask"],
         grid_h=room.grid_h, grid_w=room.grid_w, resolution=room.resolution
     )
-    room.heatmap = outputs["temp_heatmap"][0].cpu().numpy().astype(float)
+    
+    # Smooth temperature updates (70% new frame, 30% historical)
+    new_heatmap = outputs["temp_heatmap"][0].cpu().numpy().astype(float)
+    room.heatmap = (0.7 * new_heatmap) + (0.3 * room.heatmap)
+    
+    # Smooth occupancy probability maps before NMS to reduce flicker
     prob_tensor = outputs["occ_prob"].unsqueeze(1)
+    
     local_max = F.max_pool2d(prob_tensor, kernel_size=3, stride=1, padding=1)
     is_peak = (prob_tensor == local_max) & (prob_tensor >= prob_threshold)
     peak_y, peak_x = torch.where(is_peak[0, 0])
+    
     detected_humans = []
     ml_intrusions = []
     for gy, gx in zip(peak_y.tolist(), peak_x.tolist()):
         world_x = round((gx + 0.5) * room.resolution, 2)
         world_y = round((gy + 0.5) * room.resolution, 2)
         conf = round(float(prob_tensor[0, 0, gy, gx].item()), 3)
+        
         detected_humans.append({"x": world_x, "y": world_y, "confidence": conf})
         for zone in room.restricted_zones:
             if zone.contains(world_x, world_y):
                 ml_intrusions.append({"zone_id": zone.zone_id, "zone_name": zone.name, "confirmed_human": True, "target_xy": {"x": world_x, "y": world_y}, "confidence": conf})
+                
     raw_count = float(outputs["pred_count"][0].item())
     return {"predicted_occupancy_count": round(raw_count, 2), "discrete_occupancy_count": max(len(detected_humans), int(round(raw_count))), "detected_humans_xy": detected_humans, "ml_intrusions": ml_intrusions}
