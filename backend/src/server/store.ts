@@ -73,7 +73,12 @@ export function openStore(directory: string) {
     CREATE TABLE IF NOT EXISTS clusters (
       id TEXT PRIMARY KEY,
       cluster_identifier TEXT NOT NULL UNIQUE,
-      room_id TEXT NOT NULL REFERENCES rooms(id)
+      room_id TEXT NOT NULL REFERENCES rooms(id),
+      x REAL NOT NULL,
+      y REAL NOT NULL,
+      z REAL NOT NULL,
+      pitch REAL NOT NULL,
+      yaw REAL NOT NULL
     );
 
     -- Individual sensors installed on each cluster
@@ -82,9 +87,6 @@ export function openStore(directory: string) {
       cluster_id TEXT NOT NULL REFERENCES clusters(id),
       name TEXT NOT NULL,
       type TEXT NOT NULL,
-      x REAL NOT NULL,
-      y REAL NOT NULL,
-      rotation REAL NOT NULL,
 
       UNIQUE(cluster_id, type)
     );
