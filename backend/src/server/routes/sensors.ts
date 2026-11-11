@@ -14,6 +14,72 @@ const EDIT_ROLES = new Set(['owner', 'admin']);
 import { DatabaseSync } from 'node:sqlite';
 import type { UUID } from 'node:crypto';
 import type { User } from '@ssd/contracts';
+import { BuildingRole } from '../../types/building.js';
+
+
+
+interface EditableRoomRow {
+    id: UUID,
+    building_id: UUID,
+    role: BuildingRole
+};
+
+interface ClusterRow {
+    id: UUID,
+    cluster_identifier: string,
+    room_id: UUID,
+    building_id: UUID,
+    role: BuildingRole
+}
+
+/*
+CREATE TABLE IF NOT EXISTS sensors (
+      id TEXT PRIMARY KEY,
+      cluster_id TEXT NOT NULL REFERENCES clusters(id),
+      name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      x REAL NOT NULL,
+      y REAL NOT NULL,
+      z REAL NOT NULL,
+      pitch REAL NOT NULL,
+      rotation REAL NOT NULL,
+
+      UNIQUE(cluster_id, type)
+    );
+*/
+
+interface SensorRow {
+// id,
+// cluster_id,
+// name,
+// type,
+// x,
+// y,
+// rotation,
+// enabled
+    id: UUID,
+    cluster_id: UUID,
+    name: string,
+    type: string,
+    x: number,
+    y: number,
+    rotation: number,
+    enabled: boolean
+    //! z and pitch aren't used
+}
+
+
+//TODO it seems like pitch and z aren't really being used elsewhere
+// maybe just remove them from the database??
+interface EnrichedSensorRow extends SensorRow {
+    //* add z and pitch from the sensors table
+    z: number,
+    pitch: number,
+    //* add room_id, building_id, and role from the clusters and rooms tables
+    room_id: UUID,
+    building_id: UUID,
+    role: BuildingRole
+}
 
 
 
@@ -29,7 +95,7 @@ function roomFor(db: DatabaseSync, id: UUID, user: User, requireEdit = true) {
           ON user_buildings.building_id = rooms.building_id
         WHERE rooms.id = ?
           AND user_buildings.user_id = ?
-    `).get(id, user.id);
+    `).get(id, user.id) as unknown as EditableRoomRow | undefined;
 
     requireValue(room, 'Room not found or access denied.', 404);
 
@@ -60,7 +126,7 @@ function clusterFor(db: DatabaseSync, id: UUID, user: User, requireEdit = true) 
           ON user_buildings.building_id = rooms.building_id
         WHERE clusters.id = ?
           AND user_buildings.user_id = ?
-    `).get(id, user.id);
+    `).get(id, user.id) as unknown as ClusterRow | undefined;
 
     requireValue(cluster, 'Cluster not found or access denied.', 404);
 
@@ -76,9 +142,10 @@ function clusterFor(db: DatabaseSync, id: UUID, user: User, requireEdit = true) 
 }
 
 // Validate normalized coordinates.
-function normalized(value, name) {
+function normalized(value: number, name: string): number {
     requireValue(
-        typeof value === 'number' &&
+        //TODO do we even need the typeof value check? It should be a number if it passes the normalized check.
+        // typeof value === 'number' &&
         Number.isFinite(value) &&
         value >= 0 &&
         value <= 1,
@@ -89,9 +156,10 @@ function normalized(value, name) {
 }
 
 // Validate rotation in degrees.
-function rotation(value) {
+function rotation(value: number): number {
+    //TODO same as above, do we need the typeof check? 
     requireValue(
-        typeof value === 'number' &&
+        // typeof value === 'number' &&
         Number.isFinite(value) &&
         value >= 0 &&
         value < 360,
@@ -102,11 +170,12 @@ function rotation(value) {
 }
 
 // Validate and normalize the sensor name.
-function sensorName(value) {
-    requireValue(
-        typeof value === 'string',
-        'name must be a string.'
-    );
+function sensorName(value: string): string {
+    //Todo same as above, do we need the typeof check?
+    // requireValue(
+    //     typeof value === 'string',
+    //     'name must be a string.'
+    // );
 
     const name = value.trim();
 
@@ -119,9 +188,9 @@ function sensorName(value) {
 }
 
 // Validate sensor type.
-function sensorType(value) {
+function sensorType(value: string): string {
     requireValue(
-        typeof value === 'string' &&
+        // typeof value === 'string' &&
         SENSOR_TYPES.includes(value),
         `Sensor type must be one of: ${SENSOR_TYPES.join(', ')}.`
     );
@@ -130,7 +199,7 @@ function sensorType(value) {
 }
 
 // Find a sensor belonging to a building the user can access.
-function sensorFor(db, id, user, requireEdit = true) {
+function sensorFor(db: DatabaseSync, id: UUID, user: User, requireEdit = true): EnrichedSensorRow {
     const sensor = db.prepare(`
         SELECT
             sensors.*,
@@ -146,7 +215,7 @@ function sensorFor(db, id, user, requireEdit = true) {
           ON user_buildings.building_id = rooms.building_id
         WHERE sensors.id = ?
           AND user_buildings.user_id = ?
-    `).get(id, user.id);
+    `).get(id, user.id) as unknown as EnrichedSensorRow | undefined;
 
     requireValue(sensor, 'Sensor not found or access denied.', 404);
 
@@ -162,14 +231,14 @@ function sensorFor(db, id, user, requireEdit = true) {
 }
 
 // Ensure the cluster does not already have another sensor of this type.
-function ensureUniqueSensorType(db, clusterId, type, excludeSensorId = null) {
+function ensureUniqueSensorType(db: DatabaseSync, clusterId: UUID, type: string, excludeSensorId = null) {
     const existing = db.prepare(`
         SELECT id
         FROM sensors
         WHERE cluster_id = ?
           AND type = ?
           AND (? IS NULL OR id != ?)
-    `).get(clusterId, type, excludeSensorId, excludeSensorId);
+    `).get(clusterId, type, excludeSensorId, excludeSensorId) as unknown as { id: UUID } | undefined;
 
     requireValue(
         !existing,
@@ -192,6 +261,9 @@ router.post('/sensors', authenticate, (req, res, next) => {
             'Request body must be an object.'
         );
 
+        // this is needed to make sure that user is not null
+        requireValue(user, 'Not authenticated.', 401);
+
         const cluster = clusterFor(db, body.cluster_id, user);
 
         const name = sensorName(body.name);
@@ -204,6 +276,7 @@ router.post('/sensors', authenticate, (req, res, next) => {
 
         const id = randomUUID();
 
+        
         db.prepare(`
             INSERT INTO sensors (
                 id,
@@ -226,6 +299,7 @@ router.post('/sensors', authenticate, (req, res, next) => {
             angle
         );
 
+        //TODO why don't we care about pitch?
         const sensor = db.prepare(`
             SELECT
                 id,
@@ -238,7 +312,9 @@ router.post('/sensors', authenticate, (req, res, next) => {
                 enabled
             FROM sensors
             WHERE id = ?
-        `).get(id);
+        `).get(id) as unknown as SensorRow | undefined;
+
+        requireValue(sensor, 'Failed to create sensor.', 500);
 
         return res.status(201).json({ sensor });
     } catch (error) {
