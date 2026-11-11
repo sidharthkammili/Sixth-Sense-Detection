@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { openStore } from './store.js';
 import { HttpError } from '../types/errors/http-error.js';
 
-import sessionRouter from './routes/session.mjs';
+import sessionRouter from './routes/session.js';
 import telemetryRouter from './routes/telemetry.mjs';
 import buildingsRouter from './routes/buildings.mjs';
 import roomsRouter from './routes/rooms.mjs';
