@@ -14,16 +14,18 @@ import type { UUID } from 'node:crypto';
 
 const router = Router();
 
+interface UserRow {
+  id: UUID;
+  name: string;
+  email: string;
+  password_hash: string;
+}
+
 /*
     User has this error: Parameter 'user' implicitly has an 'any' type.
     How do we fix that? We can fix that by defining a type for the user parameter. For example, we can define an interface for the user object and use it as the type for the user parameter. Here's how we can do that:
 */
 
-// interface UserRow {
-//   id: UUID;
-//   name: string;
-//   email: string;
-// }
 
 function userPublic(user: User | null): User | null {
     return user
@@ -96,7 +98,10 @@ router.post('/setup', (req, res, next) => {
       SELECT id, name, email
       FROM users
       WHERE id = ?
-    `).get(created.userId);
+    `).get(created.userId) as unknown as User | undefined;
+
+    //TODO did I have the right status code?
+    requireValue(user, 'User not found after creation.', 500);
 
     return res
       .status(201)
@@ -161,7 +166,9 @@ router.post('/login', async (req, res) => {
     SELECT id, email, name, password_hash
     FROM users
     WHERE email = ?
-  `).get(email);
+  `).get(email) as unknown as UserRow | undefined;
+
+  //TODO whats wrong with this? I get this error: Property 'password_hash' does not exist on type '{ id: string; name: string; email: string; }'.
 
   requireValue(
     user && verifyPassword(b.password, user.password_hash),
