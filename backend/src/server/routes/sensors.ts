@@ -15,6 +15,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { UUID } from 'node:crypto';
 import type { User } from '@ssd/contracts';
 import { BuildingRole } from '../../types/building.js';
+import { userInfo } from 'node:os';
 
 
 
@@ -142,10 +143,10 @@ function clusterFor(db: DatabaseSync, id: UUID, user: User, requireEdit = true) 
 }
 
 // Validate normalized coordinates.
-function normalized(value: number, name: string): number {
+function normalized(value: unknown, name: string): number {
     requireValue(
         //TODO do we even need the typeof value check? It should be a number if it passes the normalized check.
-        // typeof value === 'number' &&
+        typeof value === 'number' &&
         Number.isFinite(value) &&
         value >= 0 &&
         value <= 1,
@@ -156,10 +157,10 @@ function normalized(value: number, name: string): number {
 }
 
 // Validate rotation in degrees.
-function rotation(value: number): number {
+function rotation(value: unknown): number {
     //TODO same as above, do we need the typeof check? 
     requireValue(
-        // typeof value === 'number' &&
+        typeof value === 'number' &&
         Number.isFinite(value) &&
         value >= 0 &&
         value < 360,
@@ -170,12 +171,12 @@ function rotation(value: number): number {
 }
 
 // Validate and normalize the sensor name.
-function sensorName(value: string): string {
+function sensorName(value: unknown): string {
     //Todo same as above, do we need the typeof check?
-    // requireValue(
-    //     typeof value === 'string',
-    //     'name must be a string.'
-    // );
+    requireValue(
+        typeof value === 'string',
+        'name must be a string.'
+    );
 
     const name = value.trim();
 
@@ -188,9 +189,10 @@ function sensorName(value: string): string {
 }
 
 // Validate sensor type.
-function sensorType(value: string): string {
+function sensorType(value: unknown): string {
     requireValue(
         // typeof value === 'string' &&
+        typeof value === 'string' &&
         SENSOR_TYPES.includes(value),
         `Sensor type must be one of: ${SENSOR_TYPES.join(', ')}.`
     );
@@ -199,7 +201,7 @@ function sensorType(value: string): string {
 }
 
 // Find a sensor belonging to a building the user can access.
-function sensorFor(db: DatabaseSync, id: UUID, user: User, requireEdit = true): EnrichedSensorRow {
+function sensorFor(db: DatabaseSync, id: string, user: User, requireEdit = true): EnrichedSensorRow {
     const sensor = db.prepare(`
         SELECT
             sensors.*,
@@ -231,7 +233,7 @@ function sensorFor(db: DatabaseSync, id: UUID, user: User, requireEdit = true): 
 }
 
 // Ensure the cluster does not already have another sensor of this type.
-function ensureUniqueSensorType(db: DatabaseSync, clusterId: UUID, type: string, excludeSensorId = null) {
+function ensureUniqueSensorType(db: DatabaseSync, clusterId: UUID, type: string, excludeSensorId: UUID | null = null) {
     const existing = db.prepare(`
         SELECT id
         FROM sensors
@@ -336,8 +338,21 @@ router.patch('/sensors/:id', authenticate, (req, res, next) => {
             'Request body must be an object.'
         );
 
+        // const sensorId = req.params.id;
+
+        // requireValue(
+        //     typeof sensorId === 'string' && isUuid(sensorId),
+        //     'Invalid sensor ID.'
+        // );
+
         // Confirm the sensor exists and the user can edit its current building.
-        const sensor = sensorFor(db, req.params.id, user);
+        requireValue(
+            user !== null && typeof user === 'object',
+            'Invalid User'
+        );
+
+        // Check if the sensor exists and the user can edit it.
+        const sensor = sensorFor(db, req.params.id[0], user);
 
         // Fields that this endpoint permits users to modify.
         const allowedFields = new Set([
@@ -378,18 +393,23 @@ router.patch('/sensors/:id', authenticate, (req, res, next) => {
         const fields = {
             name: sensorName,
             type: sensorType,
-            x: value => normalized(value, 'x'),
-            y: value => normalized(value, 'y'),
-            rotation
+            x: (value: unknown) => normalized(value, 'x'),
+            y: (value: unknown) => normalized(value, 'y'),
+            rotation: (value: unknown) => rotation(value)
         };
 
         let targetType = sensor.type;
 
         for (const [field, validate] of Object.entries(fields)) {
             if (Object.hasOwn(body, field)) {
+                //TODO it seems to be angry about it not being assignable to type never
                 const value = validate(body[field]);
 
                 if (field === 'type') {
+                    requireValue(
+                        typeof value === 'string',
+                        'type must be a string.'
+                    );
                     targetType = value;
                 }
 
