@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 export const RoomSchema = z.object({
-    room_id: z.number(), // ! the value is just called id in the database, did we want to be consistent with all names?
+    id: z.number(), // ! the value is just called id in the database, did we want to be consistent with all names?
     building_id: z.number(),
     name: z.string(),
     x: z.number(),
@@ -15,11 +15,11 @@ export const RoomSchema = z.object({
 
 export type Room = z.infer<typeof RoomSchema>;
 
-export const FloorPlanPostRequestSchema = RoomSchema.omit({room_id: true});
+export const FloorPlanPostRequestSchema = RoomSchema.omit({id: true});
 
 export type FloorPlanPostRequest = z.infer<typeof FloorPlanPostRequestSchema>;
 
-export const FloorPlanPatchRequestSchema = RoomSchema.omit({room_id: true}).partial();
+export const FloorPlanPatchRequestSchema = RoomSchema.omit({id: true}).partial();
 
 export type FloorPlanPatchRequest = z.infer<typeof FloorPlanPatchRequestSchema>;
 

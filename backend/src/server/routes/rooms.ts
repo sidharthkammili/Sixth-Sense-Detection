@@ -21,10 +21,37 @@ interface buildingRow {
   role: BuildingRole;
 }
 
-interface roomRow extends Room {
+// Room is defined as having all values from the room table
+// enriched room adds the building name and the role of the user in that building
+interface enrichedRoomRow extends Room {
     building_name: string;
     role: BuildingRole;
 }
+
+interface SensorRow {
+// id,
+// cluster_id,
+// name,
+// type,
+// x,
+// y,
+// z
+// rotation,
+// enabled,
+// pitch
+    id: UUID,
+    cluster_id: UUID,
+    name: string,
+    type: string,
+    x: number,
+    y: number,
+    z: number,
+    rotation: number,
+    enabled: boolean
+    pitch: number,
+}
+
+
 
 
 // ? I thought we were going to make most ID's of tpye UUID, but the requests send them as strings. Is there a way to convert them??
@@ -42,7 +69,10 @@ function buildingFor(db: DatabaseSync, id: string, userId: string): buildingRow 
   return row;
 }
 
-function requireRole(building, allowedRoles: string[]) {
+
+
+//*I made the type any because it one case it's a building in another it's a room. This may prove to be an issue later, but I think it works for now.
+function requireRole(building: any, allowedRoles: string[]) {
   requireValue(
     allowedRoles.includes(building.role),
     'You do not have permission to modify this building.',
@@ -63,7 +93,7 @@ function roomFor(db: DatabaseSync, roomId: string, userId: string) {
       ON user_buildings.building_id = buildings.id
     WHERE rooms.id = ?
       AND user_buildings.user_id = ?
-  `).get(roomId, userId) as unknown as roomRow | undefined;
+  `).get(roomId, userId) as unknown as enrichedRoomRow | undefined;
 
   requireValue(row, 'Room not found.', 404);
   return row;
@@ -91,16 +121,21 @@ router.get('/rooms', (req, res) => {
     SELECT *
     FROM rooms
     WHERE building_id = ?
-  `).all(building.id).map(room => ({
+  `).all(building.id) as unknown as Room[] | undefined;
+  
+  requireValue(rooms, 'No rooms found for this building.', 404);
+  
+  const result = rooms.map(room => ({
     ...room,
     restricted: Boolean(room.restricted),
+    // ! it seems redundant to get cluster_id when the sensors table already has a value called cluster_id, so call join but don't add cluster_id to the list of selected columns
     sensors: db.prepare(`
-      SELECT sensors.*, cluster_id
+      SELECT sensors.*
       FROM sensors
       JOIN clusters
         ON clusters.id = sensors.cluster_id
       WHERE clusters.room_id = ?
-    `).all(room.id)
+    `).all(room.id) as unknown as SensorRow[] | undefined
   }));
 
   return res.json({ rooms });
@@ -111,6 +146,8 @@ router.post('/rooms', (req, res, next) => {
   try {
     const db = req.app.locals.db;
     const b = req.body;
+
+    requireValue(req.user, 'You must be logged in to create a room.', 401);
 
     const building = buildingFor(
       db,
@@ -170,6 +207,8 @@ router.patch('/rooms/:id', (req, res, next) => {
   try {
     const db = req.app.locals.db;
     const b = req.body;
+
+    requireValue(req.user, 'You must be logged in to update a room.', 401);
 
     const room = roomFor(
       db,
