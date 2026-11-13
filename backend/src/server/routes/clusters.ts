@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import { hash } from '../store.js';
@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import type { UUID } from 'node:crypto';
 import type { BuildingRole } from '../../types/building.js';
-import { Sensor, ClusterPostRequestSchema, ClusterPatchRequestSchema, ClusterSensorConfig } from '@ssd/contracts';
+import { Sensor, ClusterPostRequestSchema, ClusterPatchRequestSchema, ClusterSensorConfig, ClusterPatchResponse, ClustersGetResponse } from '@ssd/contracts';
 import { SensorType } from '../../types/sensor.js';
 const router = Router();
 
@@ -30,7 +30,8 @@ interface ClusterRow {
     id: UUID,
     cluster_identifier: string,
     room_id: UUID,
-    building_id: UUID
+    building_id: UUID,
+    enabled: number,
 }
 
 interface ClusterListRow {
@@ -310,23 +311,24 @@ function getClusterDetails(db: DatabaseSync, clusterId: string) {
             enabled
         FROM clusters
         WHERE id = ?
-    `).get(clusterId);
+    `).get(clusterId) as unknown as ClusterRow | undefined;
 
     if (!cluster) {
         return null;
     }
 
     const sensors = db.prepare(`
-        SELECT id, type, name, x, y, rotation
+        SELECT id, type, x, y, z, pitch, rotation
         FROM sensors
         WHERE cluster_id = ?
         AND enabled = 1
         ORDER BY type
-    `).all(clusterId);
+    `).all(clusterId) as unknown as Sensor[] | undefined;
 
     return {
         ...cluster,
-        sensors
+        enabled: cluster.enabled === 1, // Override enabled with boolean type
+        sensors: sensors ? sensors : []
     };
 }
 
@@ -425,7 +427,7 @@ router.post('/clusters', authenticate, (req, res, next) => {
  *
  * Update the room, sensor types, or both.
  */
-router.patch('/clusters/:id', authenticate, (req, res, next) => {
+router.patch('/clusters/:id', authenticate, (req: Request, res: Response<ClusterPatchResponse>, next: NextFunction) => {
     try {
         requireValue(req.user, "Not authenticatied, please refresh the page", 401);
         const db = req.app.locals.db;
@@ -481,6 +483,7 @@ router.patch('/clusters/:id', authenticate, (req, res, next) => {
         });
 
         const updatedCluster = getClusterDetails(db, clusterId);
+        requireValue(updatedCluster, "Cluster not found", 404);
 
         return res.status(200).json(updatedCluster);
     } catch (error) {
@@ -488,7 +491,7 @@ router.patch('/clusters/:id', authenticate, (req, res, next) => {
     }
 });
 
-router.get('/clusters', authenticate, (req, res, next) => {
+router.get('/clusters', authenticate, (req: Request, res: Response<ClustersGetResponse>, next: NextFunction) => {
   const db = req.app.locals.db;
   requireValue(req.user, "Not authenticatied, please refresh the page", 401);
 
@@ -510,21 +513,24 @@ router.get('/clusters', authenticate, (req, res, next) => {
     `).all(req.query.building_id, req.user.id) as unknown as ClusterListRow[];
 
     const result = clusters.map(cluster => ({
-      ...cluster,
-      sensors: db.prepare(`
-        SELECT
-          id,
-          type,
-          name,
-          x,
-          y,
-          rotation
-        FROM sensors
-        WHERE cluster_id = ?
-          AND enabled = 1
-        ORDER BY type
-      `).all(cluster.id)
-    }));
+        ...cluster,
+        enabled: cluster.enabled == 1,
+        sensors: db.prepare(`
+            SELECT
+            id,
+            type,
+            name,
+            x,
+            y,
+            z,
+            pitch,
+            rotation
+            FROM sensors
+            WHERE cluster_id = ?
+            AND enabled = 1
+            ORDER BY type
+        `).all(cluster.id)
+        }));
 
     return res.json({ clusters: result });
   } catch (err) {
