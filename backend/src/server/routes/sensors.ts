@@ -251,11 +251,13 @@ function ensureUniqueSensorType(db: DatabaseSync, clusterId: UUID, type: string,
 }
 
 // Create an individual sensor.
+//! This is now depricated, use clusters post and patch instead
 router.post('/sensors', authenticate, (req, res, next) => {
     throw new HttpError(501, "POST Sensor is deprecated, use POST or PATCH clusters");
 });
 
 // Partially update an existing sensor.
+//TODO Koen will look at to see if it matches our planned implementation
 router.patch('/sensors/:id', authenticate, (req, res, next) => {
     try {
         const db = req.app.locals.db;

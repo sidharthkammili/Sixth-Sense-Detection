@@ -7,10 +7,15 @@ import {
   createInitialSetup
 } from '../store.js';
 
+import type { Response, Request, NextFunction } from 'express';
+
+import type { SessionResponse, SetupPostRequest, SetupPostResponse , LoginPostRequest, LoginPostResponse, LogoutPostRequest, LogoutPostResponse } from '@ssd/contracts';
+
 import type { User } from '@ssd/contracts';
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import type { UUID } from 'node:crypto';
+import { HttpError } from '../../types/errors/http-error.js';
 
 const router = Router();
 
@@ -27,15 +32,15 @@ interface UserRow {
 */
 
 
-function userPublic(user: User | null): User | null {
-    return user
-  ? {
-      id: user.id,
-      name: user.name,
-      email: user.email
-    }
-  : null;
-}
+// function userPublic(user: User | null): User | null {
+//     return user
+//   ? {
+//       id: user.id,
+//       name: user.name,
+//       email: user.email
+//     }
+//   : null;
+// }
 
 function sessionHeaders(userId: UUID, secureCookies: boolean, db: DatabaseSync) {
     db.prepare('DELETE FROM sessions WHERE expires_at<?').run(Date.now());
@@ -44,22 +49,25 @@ function sessionHeaders(userId: UUID, secureCookies: boolean, db: DatabaseSync) 
     return { csrf, headers: { 'Set-Cookie': `ssd_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800${secureCookies ? '; Secure' : ''}` } };
   }
 
-router.get('/session', optionalAuthenticate, (req, res) => {
+router.get('/session', optionalAuthenticate, (req : Request, res : Response<SessionResponse>) => {
     const db = req.app.locals.db;
 
     const setupRequired = !db
         .prepare('SELECT id FROM users LIMIT 1')
         .get();
 
+    
+
+    
     return res.status(200).json({
-        user: req.user ? userPublic(req.user) : null,
+        user: req.user ? req.user : null,
         csrf: req.csrf,
         setup_required: setupRequired,
         demo_enabled: req.app.locals.demoEnabled
     });
 });
 
-router.post('/setup', (req, res, next) => {
+router.post('/setup', (req : Request<SetupPostRequest>, res : Response<SetupPostResponse>, next : NextFunction) => {
   const db = req.app.locals.db;
 
   try {
@@ -107,7 +115,7 @@ router.post('/setup', (req, res, next) => {
       .status(201)
       .header(session.headers)
       .json({
-        user: userPublic(user),
+        user: user,
         csrf: session.csrf
       });
   } catch (error) {
@@ -115,16 +123,14 @@ router.post('/setup', (req, res, next) => {
       error instanceof Error && error.message ===
       'Initial setup is already complete.'
     ) {
-      return res.status(409).json({
-        error: error.message
-      });
+      throw new HttpError(409, 'Initial setup is already complete.');
     }
 
     return next(error);
   }
 });
 
-router.post('/login', async (req, res) => {
+router.post('/login', async (req : Request<LoginPostRequest>, res : Response<LoginPostResponse>) => {
   const loginAttempts = req.app.locals.loginAttempts;
   const db = req.app.locals.db;
   const b = req.body ?? {};
@@ -183,13 +189,13 @@ router.post('/login', async (req, res) => {
   res.set(session.headers);
 
   return res.status(200).json({
-    user: userPublic(user),
+    user: user,
     csrf: session.csrf,
   });
 });
 
 // Require authentication middleware on this endpoint because session must exist to log out
-router.post('/logout', authenticate, (req, res) => {
+router.post('/logout', authenticate, (req : Request<LogoutPostRequest>, res : Response<LogoutPostResponse>) => {
   const db = req.app.locals.db;
 
   const cookie = req.headers.cookie

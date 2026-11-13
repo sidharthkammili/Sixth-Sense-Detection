@@ -16,8 +16,8 @@ export const SessionResponseSchema = z.object({
     csrf: z.string().nullable(),
     setup_required: z.boolean(),
     demo_enabled: z.boolean(),
-    expires_at: z.iso.datetime(),
-    token: z.base64() // token is 32-bit base64 encoded string
+    // expires_at: z.iso.datetime(),
+    // token: z.base64() // token is 32-bit base64 encoded string
 });
 
 export type SessionResponse = z.infer<typeof SessionResponseSchema>;
