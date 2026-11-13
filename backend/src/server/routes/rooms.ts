@@ -69,12 +69,9 @@ function buildingFor(db: DatabaseSync, id: string, userId: string): buildingRow 
   return row;
 }
 
-
-
-//*I made the type any because it one case it's a building in another it's a room. This may prove to be an issue later, but I think it works for now.
-function requireRole(building: any, allowedRoles: string[]) {
+function requireRole(role: string, allowedRoles: string[]) {
   requireValue(
-    allowedRoles.includes(building.role),
+    allowedRoles.includes(role),
     'You do not have permission to modify this building.',
     403
   );
@@ -141,7 +138,6 @@ router.get('/rooms', (req, res) => {
   return res.json({ rooms });
 });
 
-//TODO: add room z value
 router.post('/rooms', (req, res, next) => {
   try {
     const db = req.app.locals.db;
@@ -154,8 +150,8 @@ router.post('/rooms', (req, res, next) => {
       b.building_id,
       req.user.id
     );
-    // ! this takes a building as an input, but the other calls to requireRole take a room as an input
-    requireRole(building, ['owner', 'admin']);
+    
+    requireRole(building.role, ['owner', 'admin']);
 
     const name = text(b.name, 'name');
     const g = geometry(b);
@@ -216,8 +212,7 @@ router.patch('/rooms/:id', (req, res, next) => {
       req.user.id
     );
 
-    // ! this takes a room as input, but what about a room?
-    requireRole(room, ['owner', 'admin']);
+    requireRole(room.role, ['owner', 'admin']);
 
     const name = text(b.name, 'name');
     const g = geometry(b);
