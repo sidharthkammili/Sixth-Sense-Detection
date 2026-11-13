@@ -284,7 +284,7 @@ router.patch('/sensors/:id', authenticate, (req: Request<SensorsPatchRequest>, r
             pitch,
             rotation
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ? 1)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(cluster_id, type)
         DO UPDATE SET
             x = excluded.x,
