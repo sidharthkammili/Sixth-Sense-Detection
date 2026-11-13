@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import type { UUID } from 'node:crypto';
 import type { BuildingRole } from '../../types/building.js';
-import { Sensor, ClusterPostRequestSchema, ClusterPatchRequestSchema, ClusterSensorConfig, ClusterPatchResponse, ClustersGetResponse } from '@ssd/contracts';
+import { Sensor, ClusterPostRequestSchema, ClusterPatchRequestSchema, ClusterSensorConfig, ClusterPatchResponse, ClustersGetResponse, ClustersPostResponse, ClusterPostRequest } from '@ssd/contracts';
 import { SensorType } from '../../types/sensor.js';
 const router = Router();
 
@@ -357,7 +357,7 @@ function transaction<T>(
  *
  * Create a cluster, associate it with a room, and register its sensors.
  */
-router.post('/clusters', authenticate, (req, res, next) => {
+router.post('/clusters', authenticate, (req: Request, res: Response<ClustersPostResponse>, next: NextFunction) => {
     try {
         requireValue(req.user, "Not authenticatied, please refresh the page", 401);
 
@@ -411,6 +411,7 @@ router.post('/clusters', authenticate, (req, res, next) => {
         });
 
         const cluster = getClusterDetails(db, clusterId);
+        requireValue(cluster, "Cluster unable to be found after insertion", 500);
 
         return res.status(201).json({
             ...cluster,

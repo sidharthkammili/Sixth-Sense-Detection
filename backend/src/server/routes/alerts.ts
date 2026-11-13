@@ -1,8 +1,9 @@
-import { Router } from 'express';
+import { Router, Request, Response } from 'express';
 import { now } from '../store.js';
 import { requireValue } from '../services/requireValue.js';
 
 import type { UUID } from 'node:crypto';
+import { AlertsPatchRequest, AlertsPatchResponse } from '@ssd/contracts';
 
 const router = Router();
 
@@ -11,7 +12,7 @@ interface AlertRow {
 };
 
 
-router.patch('/alerts/:id', (req, res) => {
+router.patch('/alerts/:id', (req: Request<AlertsPatchRequest>, res: Response<AlertsPatchResponse>) => {
   requireValue(req.user, "Not authenticated", 403);
   const db = req.app.locals.db;
   const alert = db.prepare(`
