@@ -9,7 +9,7 @@ import { HttpError } from '../types/errors/http-error.js';
 
 import sessionRouter from './routes/session.js';
 import telemetryRouter from './routes/telemetry.mjs';
-import buildingsRouter from './routes/buildings.mjs';
+import buildingsRouter from './routes/buildings.js';
 import roomsRouter from './routes/rooms.mjs';
 import sensorsRouter from './routes/sensors.js';
 import dashboardRouter from './routes/dashboard.mjs';
