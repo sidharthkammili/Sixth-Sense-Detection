@@ -1,21 +1,154 @@
 import { z } from "zod";
 import { BuildingSchema } from "./buildings.js";
+import { DataSourceSchema } from "./telemetry.js";
+import { RoomSchema } from "./rooms.js";
+import { AlertSchema } from "./alerts.js";
 
 
+export const ReadingHistorySchema = z.object({
+  captured_at: z.iso.datetime(),
+  count: z.number().int().nullable(),
+});
+
+export type ReadingHistory = z.infer<
+  typeof ReadingHistorySchema
+>;
+
+export const ReadingSchema = z.object({
+  id: z.number().int(),
+  cluster_id: z.string().nullable(),
+  event_id: z.string(),
+  room_id: z.string(),
+  sensor_id: z.string().nullable(),
+
+  source: DataSourceSchema,
+
+  captured_at: z.iso.datetime(),
+  received_at: z.iso.datetime(),
+
+  present: z.boolean(),
+  count: z.number().int().nullable(),
+  confidence: z.number().nullable(),
+  lower_count: z.number().int().nullable(),
+  upper_count: z.number().int().nullable(),
+
+  positions: z.array(z.unknown()),
+  duration_seconds: z.number().int(),
+  event_type: z.string(),
+});
+
+export type Reading = z.infer<typeof ReadingSchema>;
+
+export const ForecastSlotSchema = z.object({
+  hour: z.number().int().min(0).max(23),
+  expected: z.number().nonnegative().nullable(),
+  lower: z.number().nonnegative().nullable(),
+  upper: z.number().nonnegative().nullable(),
+  samples: z.number().int().nonnegative(),
+});
+
+export type ForecastSlot = z.infer<
+  typeof ForecastSlotSchema
+>;
+
+export const ForecastSchema = z.object({
+  slots: z.array(ForecastSlotSchema).length(24),
+  target_date: z.iso.date(),
+  time_zone: z.literal('UTC'),
+  interval_level: z.literal(0.95),
+  model: z.literal('Hourly linear regression'),
+  evaluated_samples: z.number().int().nonnegative(),
+  holdout_mae: z.number().nonnegative().nullable(),
+  interval_coverage: z.number().min(0).max(1).nullable(),
+});
+
+export type Forecast = z.infer<typeof ForecastSchema>;
+
+export const HeatmapSchema = z.object({
+  occupied_minutes: z.number(),
+  observed_minutes: z.number(),
+  occupied_fraction: z.number().min(0).max(1).nullable(),
+  entry_events: z.number().int().nonnegative(),
+});
+
+export type Heatmap = z.infer<typeof HeatmapSchema>;
+
+
+export const LatestReadingSchema = ReadingSchema.extend({
+  age_seconds: z.number().int().nonnegative(),
+  stale: z.boolean(),
+});
+
+export type LatestReading = z.infer<
+  typeof LatestReadingSchema
+>;
+
+export const DashboardRoomSchema = RoomSchema.extend({
+  latest: LatestReadingSchema.nullable(),
+  heatmap: HeatmapSchema,
+});
+
+export type DashboardRoom = z.infer<
+  typeof DashboardRoomSchema
+>;
+
+export const DashboardQuerySchema = z.object({
+  building_id: z.uuid(),
+  source: DataSourceSchema.default('demo'),
+  room_id: z.uuid().optional(),
+});
+
+export type DashboardQuery = z.infer<
+  typeof DashboardQuerySchema
+>;
 
 //* router.get('/dashboard', (req, res)
-export const DashboardGetResponseSchema = z.object({
-    building: z.array(BuildingSchema),
-    source: z.string(), //? is it a string?
-    rooms: z.unknown(), // TODO IDK what enriched means
-    selected_room_id: z.number(),
-    forecast: z.unknown(), // TODO look at forecase function outputs
-    alerts: z.array(z.object({
-        id: z.string(),
-        room_id: z.number(),
-        source: z.string(),
-        detected_at: z.iso.datetime(),
-        room_name: z.string(),
-    })),
-    updated_at: z.iso.datetime(),
+export const DashboardResponseSchema = z.object({
+  building: BuildingSchema,
+  source: DataSourceSchema,
+  rooms: z.array(
+    RoomSchema.extend({
+      latest: LatestReadingSchema.nullable(),
+      heatmap: HeatmapSchema,
+    })
+  ),
+  selected_room_id: z.string().nullable(),
+  forecast: ForecastSchema,
+  alerts: z.array(AlertSchema),
+  updated_at: z.number().int(),
 });
+
+export type DashboardResponse = z.infer<
+  typeof DashboardResponseSchema
+>;
+
+export const FloorPlanQuerySchema = z.object({
+  building_id: z.uuid(),
+});
+
+export type FloorPlanQuery = z.infer<
+  typeof FloorPlanQuerySchema
+>;
+
+export const ImageMimeTypeSchema = z.enum([
+  'image/png',
+  'image/jpeg',
+]);
+
+export const FloorPlanUploadSchema = z.object({
+  building_id: z.string().uuid(),
+  data: z.string().min(1),
+  type: ImageMimeTypeSchema,
+});
+
+export type FloorPlanUpload = z.infer<
+  typeof FloorPlanUploadSchema
+>;
+
+export const FloorPlanUploadResponseSchema = z.object({
+  uploaded: z.literal(true),
+});
+
+export type FloorPlanUploadResponse = z.infer<
+  typeof FloorPlanUploadResponseSchema
+>;

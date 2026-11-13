@@ -16,6 +16,7 @@ import type { UUID } from 'node:crypto';
 import type { User } from '@ssd/contracts';
 import { BuildingRole } from '../../types/building.js';
 import { userInfo } from 'node:os';
+import { HttpError } from '../../types/errors/http-error.js';
 
 
 
@@ -252,77 +253,7 @@ function ensureUniqueSensorType(db: DatabaseSync, clusterId: UUID, type: string,
 // Create an individual sensor.
 //! This is now depricated, use clusters post and patch instead
 router.post('/sensors', authenticate, (req, res, next) => {
-    try {
-        const db = req.app.locals.db;
-        const user = req.user;
-        const body = req.body;
-
-        requireValue(
-            body !== null &&
-            typeof body === 'object' &&
-            !Array.isArray(body),
-            'Request body must be an object.'
-        );
-
-        // this is needed to make sure that user is not null
-        requireValue(user, 'Not authenticated.', 401);
-
-        const cluster = clusterFor(db, body.cluster_id, user);
-
-        const name = sensorName(body.name);
-        const type = sensorType(body.type);
-        const x = normalized(body.x, 'x');
-        const y = normalized(body.y, 'y');
-        const angle = rotation(body.rotation);
-
-        ensureUniqueSensorType(db, cluster.id, type);
-
-        const id = randomUUID();
-
-        
-        db.prepare(`
-            INSERT INTO sensors (
-                id,
-                cluster_id,
-                name,
-                type,
-                x,
-                y,
-                rotation,
-                enabled
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, 1)
-        `).run(
-            id,
-            cluster.id,
-            name,
-            type,
-            x,
-            y,
-            angle
-        );
-
-        //TODO why don't we care about pitch?
-        const sensor = db.prepare(`
-            SELECT
-                id,
-                cluster_id,
-                name,
-                type,
-                x,
-                y,
-                rotation,
-                enabled
-            FROM sensors
-            WHERE id = ?
-        `).get(id) as unknown as SensorRow | undefined;
-
-        requireValue(sensor, 'Failed to create sensor.', 500);
-
-        return res.status(201).json({ sensor });
-    } catch (error) {
-        return next(error);
-    }
+    throw new HttpError(501, "POST Sensor is deprecated, use POST or PATCH clusters");
 });
 
 // Partially update an existing sensor.
