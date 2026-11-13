@@ -11,7 +11,7 @@ import sessionRouter from './routes/session.js';
 import telemetryRouter from './routes/telemetry.mjs';
 import buildingsRouter from './routes/buildings.mjs';
 import roomsRouter from './routes/rooms.mjs';
-import sensorsRouter from './routes/sensors.mjs';
+import sensorsRouter from './routes/sensors.js';
 import dashboardRouter from './routes/dashboard.mjs';
 import alertsRouter from './routes/alerts.js';
 import demoRouter from './routes/demo.mjs';
