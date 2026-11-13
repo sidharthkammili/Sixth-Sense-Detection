@@ -7,6 +7,8 @@ export const BuildingSchema = z.object({
     plan_type: z.string()
 });
 
+export type Building = z.infer<typeof BuildingSchema>;
+
 export const BuildingsResponseSchema = z.object({
     buildings: z.array(BuildingSchema)
 });
