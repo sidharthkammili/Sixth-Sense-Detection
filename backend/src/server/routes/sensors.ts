@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { randomUUID } from 'node:crypto';
 
 //typescript change mjs to js
@@ -13,7 +13,7 @@ const EDIT_ROLES = new Set(['owner', 'admin']);
 //Typescript imports
 import { DatabaseSync } from 'node:sqlite';
 import type { UUID } from 'node:crypto';
-import type { User } from '@ssd/contracts';
+import { SensorsPatchRequest, SensorsPatchRequestSchema, type SensorsPatchResponse, type User } from '@ssd/contracts';
 import { BuildingRole } from '../../types/building.js';
 import { userInfo } from 'node:os';
 import { HttpError } from '../../types/errors/http-error.js';
@@ -113,7 +113,7 @@ function roomFor(db: DatabaseSync, id: UUID, user: User, requireEdit = true) {
 }
 
 // Find a cluster the user can access and verify they can edit it.
-function clusterFor(db: DatabaseSync, id: UUID, user: User, requireEdit = true) {
+function clusterFor(db: DatabaseSync, id: string, user: User, requireEdit = true) {
     const cluster = db.prepare(`
         SELECT
             clusters.id,
@@ -141,34 +141,6 @@ function clusterFor(db: DatabaseSync, id: UUID, user: User, requireEdit = true) 
     }
 
     return cluster;
-}
-
-// Validate normalized coordinates.
-function normalized(value: unknown, name: string): number {
-    requireValue(
-        //TODO do we even need the typeof value check? It should be a number if it passes the normalized check.
-        typeof value === 'number' &&
-        Number.isFinite(value) &&
-        value >= 0 &&
-        value <= 1,
-        `${name} must be a number between 0 and 1.`
-    );
-
-    return value;
-}
-
-// Validate rotation in degrees.
-function rotation(value: unknown): number {
-    //TODO same as above, do we need the typeof check? 
-    requireValue(
-        typeof value === 'number' &&
-        Number.isFinite(value) &&
-        value >= 0 &&
-        value < 360,
-        'rotation must be a number between 0 and 360 degrees.'
-    );
-
-    return value;
 }
 
 // Validate and normalize the sensor name.
@@ -257,50 +229,17 @@ router.post('/sensors', authenticate, (req, res, next) => {
 });
 
 // Partially update an existing sensor.
-//TODO Koen will look at to see if it matches our planned implementation
-router.patch('/sensors/:id', authenticate, (req, res, next) => {
+router.patch('/sensors/:id', authenticate, (req: Request<SensorsPatchRequest>, res: Response<SensorsPatchResponse>, next: NextFunction) => {
     try {
         const db = req.app.locals.db;
         const user = req.user;
-        const body = req.body;
+        const body = SensorsPatchRequestSchema.parse(req.body);
 
-        requireValue(
-            body !== null &&
-            typeof body === 'object' &&
-            !Array.isArray(body),
-            'Request body must be an object.'
-        );
-
-        // const sensorId = req.params.id;
-
-        // requireValue(
-        //     typeof sensorId === 'string' && isUuid(sensorId),
-        //     'Invalid sensor ID.'
-        // );
-
-        // Confirm the sensor exists and the user can edit its current building.
-        requireValue(
-            user !== null && typeof user === 'object',
-            'Invalid User'
-        );
+        requireValue(user, "Not authenticated", 401);
+        requireValue(req.params.id, "Must provide id as query param", 400);
 
         // Check if the sensor exists and the user can edit it.
-        const sensor = sensorFor(db, req.params.id[0], user);
-
-        // Fields that this endpoint permits users to modify.
-        const allowedFields = new Set([
-            'cluster_id',
-            'name',
-            'type',
-            'x',
-            'y',
-            'rotation'
-        ]);
-
-        requireValue(
-            Object.keys(body).every(field => allowedFields.has(field)),
-            'Request contains unsupported sensor fields.'
-        );
+        const sensor = sensorFor(db, req.params.id, user);
 
         const updates = [];
         const values = [];
@@ -308,7 +247,7 @@ router.patch('/sensors/:id', authenticate, (req, res, next) => {
         // Determine the target cluster, checking its permissions if changed.
         let targetClusterId = sensor.cluster_id;
 
-        if (Object.hasOwn(body, 'cluster_id')) {
+        if (body.cluster_id !== undefined) {
             const targetCluster = clusterFor(
                 db,
                 body.cluster_id,
@@ -322,60 +261,46 @@ router.patch('/sensors/:id', authenticate, (req, res, next) => {
                 values.push(targetClusterId);
             }
         }
-
-        const fields = {
-            name: sensorName,
-            type: sensorType,
-            x: (value: unknown) => normalized(value, 'x'),
-            y: (value: unknown) => normalized(value, 'y'),
-            rotation: (value: unknown) => rotation(value)
-        };
-
-        let targetType = sensor.type;
-
-        for (const [field, validate] of Object.entries(fields)) {
-            if (Object.hasOwn(body, field)) {
-                //TODO it seems to be angry about it not being assignable to type never
-                const value = validate(body[field]);
-
-                if (field === 'type') {
-                    requireValue(
-                        typeof value === 'string',
-                        'type must be a string.'
-                    );
-                    targetType = value;
-                }
-
-                updates.push(`${field} = ?`);
-                values.push(value);
-            }
-        }
-
-        requireValue(
-            updates.length > 0,
-            'At least one sensor field must be provided.'
-        );
-
+        
         // Check uniqueness against the sensor's destination cluster and type.
         if (
-            targetClusterId !== sensor.cluster_id ||
-            targetType !== sensor.type
+            targetClusterId !== sensor.cluster_id
         ) {
             ensureUniqueSensorType(
                 db,
                 targetClusterId,
-                targetType,
+                sensor.type,
                 sensor.id
             );
         }
 
-        values.push(sensor.id);
-
         db.prepare(`
-            UPDATE sensors
-            SET ${updates.join(', ')}
-            WHERE id = ?
-        `).run(...values);
+        INSERT INTO sensors (
+            cluster_id,
+            type,
+            x,
+            y,
+            z,
+            pitch,
+            rotation
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ? 1)
+        ON CONFLICT(cluster_id, type)
+        DO UPDATE SET
+            x = excluded.x,
+            y = excluded.y,
+            z = excluded.z,
+            pitch = excluded.pitch,
+            rotation = excluded.rotation
+        `).run(
+            targetClusterId,
+            body.type ?? sensor.type,
+            body.x ?? sensor.x,
+            body.y ?? sensor.y,
+            body.z ?? sensor.z,
+            body.pitch ?? sensor.pitch,
+            body.rotation ?? sensor.rotation,
+        );
 
         const updatedSensor = db.prepare(`
             SELECT
