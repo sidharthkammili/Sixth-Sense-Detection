@@ -191,12 +191,12 @@ export function createUser(db: DatabaseSync, name: string, email: string, passwo
 
 export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
   const definitions: SeedData[] = [
-    ['Open workspace', 24, 0, 0.035, 0.07, 0.445, 0.47, 8],
-    ['Meeting room', 10, 0, 0.51, 0.07, 0.265, 0.30, 4],
-    ['Server room', 4, 1, 0.805, 0.07, 0.16, 0.30, 0],
-    ['Study room', 8, 0, 0.51, 0.425, 0.265, 0.50, 3],
-    ['Lobby', 16, 0, 0.035, 0.615, 0.445, 0.31, 2],
-    ['Storage', 4, 1, 0.805, 0.425, 0.16, 0.50, 0],
+    ['Open workspace', 24, 0, 0.035, 0.07, 0.445, 0.47, 0, 180, 8],
+    ['Meeting room', 10, 0, 0.51, 0.07, 0.265, 0.30,0, 180, 4,],
+    ['Server room', 4, 1, 0.805, 0.07, 0.16, 0.30, 0, 180, 0],
+    ['Study room', 8, 0, 0.51, 0.425, 0.265, 0.50, 0, 180, 3],
+    ['Lobby', 16, 0, 0.035, 0.615, 0.445, 0.31, 0, 180, 2],
+    ['Storage', 4, 1, 0.805, 0.425, 0.16, 0.50, 0, 180, 0],
   ];
 
   const instant = Date.now();
@@ -238,8 +238,10 @@ export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
       type,
       x,
       y,
+      z,
+      pitch,
       rotation
-    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   for (const [
@@ -284,6 +286,8 @@ export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
       'fused',
       0.5,
       0.15,
+      0,
+      180,
       0
     );
 
@@ -562,9 +566,9 @@ export function createInitialSetup(
 
     // Optionally create demo rooms, clusters, sensors,
     // and historical occupancy readings.
-    // if (demo) {
-    //   seedBuilding(db, buildingId);
-    // }
+    if (demo) {
+      seedBuilding(db, buildingId);
+    }
 
     db.exec('COMMIT');
 
