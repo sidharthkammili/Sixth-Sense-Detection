@@ -532,9 +532,9 @@ export function createInitialSetup(
 
     // Create the initial user.
     const { userId } = createUser(db,
+      name,
       email,
-      password,
-      name
+      password
     );
 
     // Create the initial building.
