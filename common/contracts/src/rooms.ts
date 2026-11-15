@@ -1,8 +1,7 @@
 import { z } from "zod"
 
 export const RoomSchema = z.object({
-    id: z.number(), // ! the value is just called id in the database, did we want to be consistent with all names?
-    building_id: z.number(),
+    id: z.string(),
     name: z.string(),
     x: z.number(),
     y: z.number(),

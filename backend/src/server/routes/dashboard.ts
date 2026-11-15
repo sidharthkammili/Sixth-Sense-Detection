@@ -6,7 +6,7 @@ import { forecast } from '../prediction.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import type { UUID } from 'node:crypto';
 import type { User, Building, Room, Reading, ReadingHistory, Alert } from '@ssd/contracts';
-import { DataSourceSchema, ForecastSchema, FloorPlanUpload, FloorPlanUploadResponse, FloorPlanResponseSchema } from '@ssd/contracts';
+import { DataSourceSchema, ForecastSchema, FloorPlanUpload, FloorPlanUploadResponse, FloorPlanResponseSchema, ReadingRowSchema } from '@ssd/contracts';
 import { BuildingRole } from '../../types/building.js';
 import { userInfo } from 'node:os';
 
@@ -83,14 +83,17 @@ router.get('/dashboard', (req : Request, res : Response<DashboardResponse>) => {
     
     const enriched = rooms.map(room => {
 
-        //TODO define a readings interface
-        const latest = db.prepare(`
-            SELECT * 
-            FROM readings 
-            WHERE room_id=? AND source=? 
-            ORDER BY captured_at DESC,id DESC 
-            LIMIT 1`)
-            .get(room.id, source) as unknown as Reading | undefined;
+        const row = db.prepare(`
+          SELECT *
+          FROM readings
+          WHERE room_id=? AND source=?
+          ORDER BY captured_at DESC,id DESC
+          LIMIT 1
+        `).get(room.id, source);
+
+          const latest = row
+            ? ReadingRowSchema.parse(row)
+            : undefined;
 
         requireValue(latest, 'Latest reading not found.', 404);
 

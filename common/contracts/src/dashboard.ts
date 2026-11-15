@@ -49,6 +49,13 @@ export const ReadingSchema = z.object({
 
 export type Reading = z.infer<typeof ReadingSchema>;
 
+export const ReadingRowSchema = ReadingSchema.extend({
+    present: z.union([z.literal(0), z.literal(1)])
+        .transform(value => value === 1),
+});
+
+export type ReadingRow = z.input<typeof ReadingRowSchema>;
+
 export const ForecastSlotSchema = z.object({
   hour: z.number().int().min(0).max(23),
   expected: z.number().nonnegative().nullable(),
