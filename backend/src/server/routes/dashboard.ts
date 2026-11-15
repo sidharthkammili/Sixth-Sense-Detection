@@ -76,7 +76,7 @@ router.get('/dashboard', (req, res) => {
         ).get(room.id, source, new Date(Date.now() - 86_400_000).toISOString());
 
         const age = latest ? Math.max(0, Math.floor((Date.now() - Date.parse(latest.captured_at)) / 1000)) : null;
-        return { ...room, restricted: Boolean(room.restricted), latest: latest ? { ...latest, present: Boolean(latest.present), calibrated: Boolean(latest.calibrated), positions: JSON.parse(latest.positions), age_seconds: age, stale: age > 60 } : null, heatmap: { occupied_minutes: heat.occupied_seconds / 60, observed_minutes: heat.observed_seconds / 60, occupied_fraction: heat.observed_seconds ? heat.occupied_seconds / heat.observed_seconds : null, entry_events: heat.entries } };
+        return { ...room, restricted: Boolean(room.restricted), latest: latest ? { ...latest, present: Boolean(latest.present), calibrated: Boolean(latest.calibrated), positions: JSON.parse(latest.positions), age_seconds: age, stale: age && age > 60 } : null, heatmap: { occupied_minutes: heat.occupied_seconds / 60, observed_minutes: heat.observed_seconds / 60, occupied_fraction: heat.observed_seconds ? heat.occupied_seconds / heat.observed_seconds : null, entry_events: heat.entries } };
     })
     
     const selected = req.query.room_id || rooms[0]?.id;
