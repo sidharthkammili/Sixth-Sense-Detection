@@ -10,7 +10,7 @@ export const UserSchema = z.object({
 
 export type User = z.infer<typeof UserSchema>
 
-export const PasswordSchema = z.string().min(12).max(200);
+export const PasswordSchema = z.string().min(12).max(256);
 
 export type Password = z.infer<typeof PasswordSchema>;
 
