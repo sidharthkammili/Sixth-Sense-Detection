@@ -41,3 +41,5 @@ export type CreateSensorReading =
   })
 
   export const DataSourceSchema = z.enum(['physical', 'isaacsim', 'demo'])
+
+  // export type DataSource = z.infer<typeof DataSourceSchema>;
