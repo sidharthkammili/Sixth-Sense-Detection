@@ -36,7 +36,7 @@ export const ReadingSchema = z.object({
   captured_at: z.iso.datetime(),
   received_at: z.iso.datetime(),
 
-  present: z.boolean(),
+  present: z.number().int(),
   count: z.number().int().nullable(),
   confidence: z.number().nullable(),
   lower_count: z.number().int().nullable(),
