@@ -9,13 +9,14 @@ import {
 
 import type { Response, Request, NextFunction } from 'express';
 
-import type { SessionResponse, SetupPostRequest, SetupPostResponse , LoginPostRequest, LoginPostResponse, LogoutPostRequest, LogoutPostResponse } from '@ssd/contracts';
+import { type SessionResponse, type SetupPostRequest, type SetupPostResponse , type LoginPostRequest, type LoginPostResponse, type LogoutPostRequest, type LogoutPostResponse, SetupPostRequestSchema } from '@ssd/contracts';
 
 import type { User } from '@ssd/contracts';
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import type { UUID } from 'node:crypto';
 import { HttpError } from '../../types/errors/http-error.js';
+import { parse } from 'node:path';
 
 const router = Router();
 
@@ -71,21 +72,23 @@ router.post('/setup', (req : Request<SetupPostRequest>, res : Response<SetupPost
   const db = req.app.locals.db;
 
   try {
-    const b = req.body ?? {};
+    const parsedBody = SetupPostRequestSchema.safeParse(req.body);
 
-    requireValue(
-      typeof b.password === 'string' &&
-      b.password.length >= 12 &&
-      b.password.length <= 256,
-      'Use a password between 12 and 256 characters.'
-    );
+    if(!parsedBody.success){
+      throw new HttpError(403, "Invlaid Request Format");
+    }
+
+    const b = parsedBody.data;
 
     requireValue(
       typeof b.email === 'string' &&
       b.email.length <= 254 &&
       /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email),
-      'Enter a valid email address.'
+      'Enter a valid email address.',
+      403
     );
+
+    console.log("Before Initial Setup");
 
     const created = createInitialSetup(
       text(b.name, 'name'),
@@ -96,11 +99,15 @@ router.post('/setup', (req : Request<SetupPostRequest>, res : Response<SetupPost
       req.app.locals.demoEnabled
     );
 
+    console.log("After Initial Setup");
+
     const session = sessionHeaders(
       created.userId,
       req.app.locals.secureCookies,
       db
     );
+
+    console.log("Before Check");
 
     const user = db.prepare(`
       SELECT id, name, email
@@ -108,7 +115,8 @@ router.post('/setup', (req : Request<SetupPostRequest>, res : Response<SetupPost
       WHERE id = ?
     `).get(created.userId) as unknown as User | undefined;
 
-    //TODO did I have the right status code?
+    console.log("After check");
+
     requireValue(user, 'User not found after creation.', 500);
 
     return res

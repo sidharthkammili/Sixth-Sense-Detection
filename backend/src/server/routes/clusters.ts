@@ -10,6 +10,7 @@ import type { UUID } from 'node:crypto';
 import type { BuildingRole } from '../../types/building.js';
 import { Sensor, ClusterPostRequestSchema, ClusterPatchRequestSchema, ClusterSensorConfig, ClusterPatchResponse, ClustersGetResponse, ClustersPostResponse, ClusterPostRequest } from '@ssd/contracts';
 import { SensorType } from '../../types/sensor.js';
+import { HttpError } from '../../types/errors/http-error.js';
 const router = Router();
 
 const EDIT_ROLES = new Set(['owner', 'admin']);
@@ -364,11 +365,18 @@ router.post('/clusters', authenticate, (req: Request, res: Response<ClustersPost
         const db = req.app.locals.db;
         const userId = req.user.id;
 
+        const parsed = ClusterPostRequestSchema.safeParse(req.body);
+
+        if (!parsed.success){
+            throw new HttpError(403, "Invalid Request Shape");
+        }
+        
         const {
             cluster_identifier: clusterIdentifier,
             room_id: roomId,
             sensors
-        } = ClusterPostRequestSchema.parse(req.body);
+        } = parsed.data;
+        
 
         // Check the target room and user's permissions.
         getEditableRoom(db, roomId, userId);

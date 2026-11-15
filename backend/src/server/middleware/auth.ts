@@ -116,6 +116,7 @@ export const authenticateCluster: RequestHandler = (req, res, next) => {
                 401,
                 'Invalid cluster credentials.'
             );
+            console.log("Invalid Cluster Identifier Type");
             throw error;
         }
 
@@ -131,6 +132,7 @@ export const authenticateCluster: RequestHandler = (req, res, next) => {
                 401,
                 'Invalid cluster credentials.'
             );
+            console.log("Cluster Identifier not in database");
             throw error;
         }
 
