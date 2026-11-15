@@ -135,7 +135,7 @@ router.get('/rooms', (req, res) => {
     `).all(room.id) as unknown as SensorRow[] | undefined
   }));
 
-  return res.json({ rooms });
+  return res.json({ result });
 });
 
 router.post('/rooms', (req, res, next) => {
