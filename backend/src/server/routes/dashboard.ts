@@ -64,11 +64,13 @@ router.get('/dashboard', (req : Request, res : Response<DashboardResponse>) => {
 
     const building = buildingFor(req.query.building_id, req.user, db)
     
-    const source = DataSourceSchema.safeParse(req.query.source);
+    const parsedSource = DataSourceSchema.safeParse(req.query.source);
 
-    if (!source.success) {
+    if (!parsedSource.success) {
         throw new HttpError(400, 'Invalid source query parameter.');
     }
+
+    const source = parsedSource.data;
 
     const rooms = db.prepare(`
         SELECT * 
@@ -151,7 +153,7 @@ router.get('/dashboard', (req : Request, res : Response<DashboardResponse>) => {
     const parsedForecast = ForecastSchema.safeParse(forecast(history));
     requireValue(parsedForecast.success, 'Invalid forecast data.', 500);
 
-    return res.status(200).json({ building, source: source.data, rooms: enriched, selected_room_id: selected || null, forecast: parsedForecast.data, alerts, updated_at: Date.now() })
+    return res.status(200).json({ building, source: source, rooms: enriched, selected_room_id: selected || null, forecast: parsedForecast.data, alerts, updated_at: Date.now() })
 });
 
 
