@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import type { UUID } from 'node:crypto';
 import type { BuildingRole } from '../../types/building.js';
-import { Sensor, ClusterPostRequestSchema, ClusterPatchRequestSchema, ClusterSensorConfig, ClusterPatchResponse, ClustersGetResponse, ClustersPostResponse, ClusterPostRequest } from '@ssd/contracts';
+import { Sensor, ClusterPostRequestSchema, ClusterPatchRequestSchema, ClusterSensorConfig, ClusterPatchResponse, ClustersGetResponse, ClustersPostResponse, ClusterPostRequest, ClusterParamsSchema} from '@ssd/contracts';
 import { SensorType } from '../../types/sensor.js';
 import { HttpError } from '../../types/errors/http-error.js';
 const router = Router();
@@ -174,7 +174,7 @@ function syncSensors(db: DatabaseSync, clusterId: string, sensors: ClusterSensor
             rotation,
             enabled
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ? 1)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
         ON CONFLICT(cluster_id, type)
         DO UPDATE SET
             x = excluded.x,
@@ -441,7 +441,8 @@ router.patch('/clusters/:id', authenticate, (req: Request, res: Response<Cluster
         requireValue(req.user, "Not authenticatied, please refresh the page", 401);
         const db = req.app.locals.db;
         const userId = req.user.id;
-        const clusterId = req.params.id[0];
+
+        const { id: clusterId } = ClusterParamsSchema.parse(req.params);
         const {
             room_id: roomId,
             sensors

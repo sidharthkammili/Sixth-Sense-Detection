@@ -73,6 +73,11 @@ export const ClusterPostResponseSchema = ClusterResponseSchema.extend({
 
 export type ClustersPostResponse = z.infer<typeof ClusterPostResponseSchema>;
 
+export const ClusterParamsSchema = z.object({
+    id: z.string()
+});
+
+export type ClusterParams = z.infer<typeof ClusterParamsSchema>;
 
 //* router.patch('/clusters/:id', authenticate, (req, res, next)
 //request
