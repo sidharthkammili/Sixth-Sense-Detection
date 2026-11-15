@@ -9,5 +9,5 @@ coverage/
 .DS_Store
 screenshots/
 .vscode
+dist/
 *.tsbuildinfo
-*dist

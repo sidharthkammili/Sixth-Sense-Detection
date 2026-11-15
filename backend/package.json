@@ -1,0 +1,14 @@
+{
+  "name": "@ssd/backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ssd/contracts": "^1.0.0"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "start": "node dist/server/index.js"
+  }
+}

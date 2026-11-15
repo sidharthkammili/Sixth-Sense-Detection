@@ -8,8 +8,10 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "start": "node --env-file-if-exists=.env backend/server/index.mjs",
-    "dev": "node --watch --env-file-if-exists=.env backend/server/index.mjs",
+    "build": "npm run build --workspace=@ssd/backend",
+    "typecheck": "npm run typecheck --workspace=@ssd/backend",
+    "start": "node --env-file-if-exists=.env backend/dist/server/index.js",
+    "dev": "npm run dev --workspace=@ssd/backend",
     "test": "node --test backend/tests/*.test.mjs",
     "check": "node backend/scripts/check.mjs",
     "create-client": "node backend/scripts/create-client.mjs",
@@ -18,5 +20,19 @@
   },
   "dependencies": {
     "express": "^5.3.0"
+  },
+  "workspaces": [
+    "backend",
+    "frontend",
+    "common/contracts"
+  ],
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }
