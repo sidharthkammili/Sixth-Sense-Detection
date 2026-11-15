@@ -27,22 +27,6 @@ interface UserRow {
   password_hash: string;
 }
 
-/*
-    User has this error: Parameter 'user' implicitly has an 'any' type.
-    How do we fix that? We can fix that by defining a type for the user parameter. For example, we can define an interface for the user object and use it as the type for the user parameter. Here's how we can do that:
-*/
-
-
-// function userPublic(user: User | null): User | null {
-//     return user
-//   ? {
-//       id: user.id,
-//       name: user.name,
-//       email: user.email
-//     }
-//   : null;
-// }
-
 function sessionHeaders(userId: UUID, secureCookies: boolean, db: DatabaseSync) {
     db.prepare('DELETE FROM sessions WHERE expires_at<?').run(Date.now());
     const token = randomBytes(32).toString('base64url'), csrf = randomBytes(24).toString('base64url');
@@ -177,12 +161,10 @@ router.post('/login', async (req : Request<LoginPostRequest>, res : Response<Log
   }
 
   const user = db.prepare(`
-    SELECT id, email, name, password_hash
+    SELECT id, email, names
     FROM users
     WHERE email = ?
   `).get(email) as unknown as UserRow | undefined;
-
-  //TODO whats wrong with this? I get this error: Property 'password_hash' does not exist on type '{ id: string; name: string; email: string; }'.
 
   requireValue(
     user && verifyPassword(b.password, user.password_hash),
