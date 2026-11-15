@@ -223,7 +223,7 @@ const cluster = req.cluster;
     `).run(
         cluster.id,
         telemetry.captured_at,
-        now(),
+        new Date().toISOString(),
         Number(telemetry.awake),
         payload
     );
