@@ -74,67 +74,6 @@ function getEditableRoom(db: DatabaseSync, roomId: string, userId: string) {
     return room;
 }
 
-/**
- * Validate and normalize a sensor_types array.
- */
-function validateSensors(sensors: Sensor[]) {
-    requireValue(
-        sensors.length > 0,
-        'A cluster must have at least one sensor.'
-    );
-
-    requireValue(
-        sensors.every(sensor =>
-            sensor !== null &&
-            typeof sensor === 'object' &&
-            !Array.isArray(sensor)
-        ),
-        'Each sensor must be an object.'
-    );
-
-    const seenTypes = new Set();
-
-    for (const sensor of sensors) {
-        requireValue(
-            typeof sensor.type === 'string' &&
-            SENSOR_TYPES.includes(sensor.type),
-            `Sensor type must be one of: ${SENSOR_TYPES.join(', ')}.`
-        );
-
-        requireValue(
-            !seenTypes.has(sensor.type),
-            `Duplicate sensor type '${sensor.type}'.`
-        );
-
-        seenTypes.add(sensor.type);
-
-        requireValue(
-            typeof sensor.x === 'number' &&
-            Number.isFinite(sensor.x) &&
-            sensor.x >= 0 && sensor.x <= 1,
-            `Sensor '${sensor.type}' must have a finite x coordinate between 0 and 1.`
-        );
-
-        requireValue(
-            typeof sensor.y === 'number' &&
-            Number.isFinite(sensor.y) &&
-            sensor.y >= 0 && sensor.y <= 1,
-            `Sensor '${sensor.type}' must have a finite y coordinate between 0 and 1.`
-        );
-
-        requireValue(
-            typeof sensor.rotation === 'number' &&
-            Number.isFinite(sensor.rotation) &&
-            sensor.rotation >= 0 &&
-            sensor.rotation < 360,
-            `Sensor '${sensor.type}' rotation must be between 0 and 359.999... degrees.`
-        );
-    }
-
-    return sensors;
-
-}
-
 function syncSensors(db: DatabaseSync, clusterId: string, sensors: ClusterSensorConfig[]) {
     const desiredTypes = new Set(sensors.map(sensor => sensor.type));
 
@@ -207,97 +146,6 @@ function syncSensors(db: DatabaseSync, clusterId: string, sensors: ClusterSensor
         );
     }
 
-}
-
-/**
- * Create a sensor record for a sensor type that does not yet have
- * a record associated with the cluster.
- *
- * The initial position and rotation are defaults. The frontend can
- * update them through the sensor-management endpoint later.
- */
-function createSensor(db: DatabaseSync, clusterId: UUID, type: SensorType) {
-    const sensorId = randomUUID();
-
-    db.prepare(`
-        INSERT INTO sensors (
-            id,
-            cluster_id,
-            name,
-            type,
-            x,
-            y,
-            z,
-            pitch,
-            rotation,
-            enabled
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-    `).run(
-        sensorId,
-        clusterId,
-        `${type} sensor`,
-        type,
-        0,
-        0,
-        0,
-        0,
-        0
-    );
-}
-
-/**
- * Synchronize the cluster's registered sensor types.
- *
- * Existing sensor records are preserved. Types that are no longer
- * selected are disabled, and selected types are enabled or created.
- */
-function syncSensorTypes(db: DatabaseSync, clusterId: UUID, sensorTypes: SensorType[]) {
-    const desiredTypes = new Set(sensorTypes);
-
-    const existingSensors = db.prepare(`
-        SELECT id, type
-        FROM sensors
-        WHERE cluster_id = ?
-    `).all(clusterId) as unknown as ClusterSensorRow[] | undefined;
-
-    requireValue(
-        existingSensors,
-        "No sensors found for cluster of id: " + clusterId,
-        500
-    )
-
-    const existingTypes = new Set(
-        existingSensors.map(sensor => sensor.type)
-    );
-
-    const disableSensor = db.prepare(`
-        UPDATE sensors
-        SET enabled = 0
-        WHERE cluster_id = ?
-          AND type = ?
-    `);
-
-    const enableSensor = db.prepare(`
-        UPDATE sensors
-        SET enabled = 1
-        WHERE cluster_id = ?
-          AND type = ?
-    `);
-
-    for (const sensor of existingSensors) {
-        if (!desiredTypes.has(sensor.type)) {
-            disableSensor.run(clusterId, sensor.type);
-        }
-    }
-
-    for (const type of desiredTypes) {
-        if (existingTypes.has(type)) {
-            enableSensor.run(clusterId, type);
-        } else {
-            createSensor(db, clusterId, type);
-        }
-    }
 }
 
 /**
@@ -476,6 +324,7 @@ router.patch('/clusters/:id', authenticate, (req: Request, res: Response<Cluster
             // This also checks permissions if the target room is in
             // a different building.
             getEditableRoom(db, roomId, userId);
+            targetRoomId = roomId;
         }
 
         transaction(db, () => {
