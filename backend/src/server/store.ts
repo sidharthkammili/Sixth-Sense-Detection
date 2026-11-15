@@ -66,7 +66,7 @@ export function openStore(directory: string) {
       x REAL NOT NULL,
       y REAL NOT NULL,
       width REAL NOT NULL,
-      height REAL NOT NULL,
+      height REAL NOT NULL
     );
 
     -- Physical hardware clusters
