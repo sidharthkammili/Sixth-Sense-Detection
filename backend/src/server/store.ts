@@ -81,7 +81,7 @@ export function openStore(directory: string) {
     CREATE TABLE IF NOT EXISTS sensors (
       id TEXT PRIMARY KEY,
       cluster_id TEXT NOT NULL REFERENCES clusters(id),
-      name TEXT NOT NULL,
+      name TEXT,
       type TEXT NOT NULL,
       x REAL NOT NULL,
       y REAL NOT NULL,
