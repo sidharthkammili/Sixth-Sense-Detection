@@ -5,10 +5,14 @@ import { forecast } from '../prediction.mjs';
 //Typescript imports
 import { DatabaseSync } from 'node:sqlite';
 import type { UUID } from 'node:crypto';
-import type { User, Building, Room } from '@ssd/contracts';
+import type { User, Building, Room, Reading, ReadingHistory, Alert } from '@ssd/contracts';
+import { DataSourceSchema, ForecastSchema, FloorPlanUpload, FloorPlanUploadResponse, FloorPlanResponseSchema } from '@ssd/contracts';
 import { BuildingRole } from '../../types/building.js';
 import { userInfo } from 'node:os';
 
+import type { Response, Request, NextFunction } from 'express';
+import {DashboardResponse} from '@ssd/contracts';
+import { HttpError } from '../../types/errors/http-error.js';
 
 const router = Router();
 
@@ -26,8 +30,25 @@ function buildingFor(id: string, user: User, db: DatabaseSync): Building {
     return row;
 }
 
+interface heatmapRow {
+    occupied_seconds: number,
+    observed_seconds: number,
+    entries: number
+}
 
-router.get('/dashboard', (req, res) => {
+interface enrichedAlert extends Alert {
+    room_name: string
+}
+
+interface floorPlanRow {
+  plan: Uint8Array;
+  plan_type: 'image/png' | 'image/jpeg';
+}
+
+
+
+
+router.get('/dashboard', (req : Request, res : Response<DashboardResponse>) => {
     const db = req.app.locals.db;
     const demoEnabled = req.app.locals.demoEnabled;
 
@@ -41,9 +62,13 @@ router.get('/dashboard', (req, res) => {
     requireValue(req.query.source && typeof req.query.source === 'string', 'Missing source query parameter.');
 
 
-    const building = buildingFor(req.query.building_id, req.user, db), source = req.query.source || 'demo';
-    requireValue(['demo', 'physical', 'isaac_sim'].includes(source), 'Unknown data source.');
-    requireValue(source !== 'demo' || demoEnabled, 'Demo data is disabled.', 403);
+    const building = buildingFor(req.query.building_id, req.user, db)
+    
+    const source = DataSourceSchema.safeParse(req.query.source);
+
+    if (!source.success) {
+        throw new HttpError(400, 'Invalid source query parameter.');
+    }
 
     const rooms = db.prepare(`
         SELECT * 
@@ -63,8 +88,9 @@ router.get('/dashboard', (req, res) => {
             WHERE room_id=? AND source=? 
             ORDER BY captured_at DESC,id DESC 
             LIMIT 1`)
-            .get(room.id, source);
+            .get(room.id, source) as unknown as Reading | undefined;
 
+        requireValue(latest, 'Latest reading not found.', 404);
 
         const heat = db.prepare(`
             SELECT 
@@ -73,16 +99,30 @@ router.get('/dashboard', (req, res) => {
             COALESCE(SUM(CASE WHEN event_type='entry' THEN 1 ELSE 0 END),0) AS entries 
             FROM readings 
             WHERE room_id=? AND source=? AND captured_at>=?`
-        ).get(room.id, source, new Date(Date.now() - 86_400_000).toISOString());
+        ).get(room.id, source, new Date(Date.now() - 86_400_000).toISOString()) as unknown as heatmapRow | undefined;
+
+        requireValue(heat, 'Heatmap data not found.', 404);
+
+        
 
         const age = latest ? Math.max(0, Math.floor((Date.now() - Date.parse(latest.captured_at)) / 1000)) : null;
-        return { ...room, restricted: Boolean(room.restricted), latest: latest ? { ...latest, present: Boolean(latest.present), calibrated: Boolean(latest.calibrated), positions: JSON.parse(latest.positions), age_seconds: age, stale: age && age > 60 } : null, heatmap: { occupied_minutes: heat.occupied_seconds / 60, observed_minutes: heat.observed_seconds / 60, occupied_fraction: heat.observed_seconds ? heat.occupied_seconds / heat.observed_seconds : null, entry_events: heat.entries } };
+
+
+        //! Does age have to be checked for null, it seems it can't be null based on the return below
+        requireValue(age !== null, 'Heatmap data not found.', 404);
+
+
+        return { ...room, restricted: Boolean(room.restricted), latest: latest ? { ...latest, present: Boolean(latest.present), positions: JSON.parse(latest.positions), age_seconds: age, stale: age > 60 } : null, heatmap: { occupied_minutes: heat.occupied_seconds / 60, observed_minutes: heat.observed_seconds / 60, occupied_fraction: heat.observed_seconds ? heat.occupied_seconds / heat.observed_seconds : null, entry_events: heat.entries } };
     })
     
+
     const selected = req.query.room_id || rooms[0]?.id;
     if (selected) {
         requireValue(rooms.some(r => r.id === selected), 'Room not found.', 404)
     };
+
+    // Does selected need to be a string?
+    requireValue(typeof selected === 'string' || selected === null, 'No rooms found for this building.', 404);
 
     const history = selected ? db.prepare(`
         SELECT captured_at,count 
@@ -91,7 +131,8 @@ router.get('/dashboard', (req, res) => {
         AND source=? 
         ORDER BY captured_at DESC,id DESC 
         LIMIT 50000`)
-        .all(selected, source).reverse() : [];
+        .all(selected, source).reverse() as unknown as ReadingHistory[] | undefined : [];
+    
     const alerts = db.prepare(`
         SELECT alerts.*,rooms.name AS room_name 
         FROM alerts 
@@ -100,14 +141,21 @@ router.get('/dashboard', (req, res) => {
         AND alerts.source=? 
         ORDER BY detected_at DESC 
         LIMIT 100`)
-        .all(building.id, source);
+        .all(building.id, source) as unknown as enrichedAlert[] | undefined;
+        
+    requireValue(alerts, 'Alerts not found.', 404);
 
-    return res.status(200).json({ building, source, rooms: enriched, selected_room_id: selected || null, forecast: forecast(history), alerts, updated_at: Date.now() })
+
+
+    //* validate forcast(history) utilzing a zod validation schema
+    const parsedForecast = ForecastSchema.safeParse(forecast(history));
+    requireValue(parsedForecast.success, 'Invalid forecast data.', 500);
+
+    return res.status(200).json({ building, source: source.data, rooms: enriched, selected_room_id: selected || null, forecast: parsedForecast.data, alerts, updated_at: Date.now() })
 });
 
 
-
-router.get('/floor-plan', (req, res) => {
+router.get('/floor-plan', (req : Request, res : Response<Buffer> ) => {
   const db = req.app.locals.db;
   // Validate query parameters
   requireValue(req.query.building_id && typeof req.query.building_id === 'string', 'Missing building_id query parameter.');
@@ -121,20 +169,23 @@ router.get('/floor-plan', (req, res) => {
 
   const file = db.prepare(
     'SELECT plan, plan_type FROM buildings WHERE id = ?'
-  ).get(building.id);
+  ).get(building.id) as unknown as floorPlanRow | undefined;
 
-  requireValue(file?.plan, 'No floor plan uploaded.', 404);
+  requireValue(file, 'No floor plan uploaded.', 404);
+
+  // requireValue(file?.plan_type, 'No floor plan type found.', 404);
+  const parsedFile = FloorPlanResponseSchema.parse(file);
 
   return res
     .status(200)
     .set({
-      'Content-Type': file.plan_type,
+      'Content-Type': parsedFile.plan_type,
       'Cache-Control': 'no-store',
     })
-    .send(Buffer.from(file.plan));
+    .send(Buffer.from(parsedFile.plan));
 });
 
-router.post('/floor-plan', (req, res) => {
+router.post('/floor-plan', (req : Request<FloorPlanUpload>, res : Response<FloorPlanUploadResponse>) => {
   const db = req.app.locals.db;
   const b = req.body ?? {};
 

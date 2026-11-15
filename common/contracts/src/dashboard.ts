@@ -4,6 +4,16 @@ import { DataSourceSchema } from "./telemetry.js";
 import { RoomSchema } from "./rooms.js";
 import { AlertSchema } from "./alerts.js";
 
+// export const fileSchema = z.object({
+//   plan: z.instanceof(File),
+//   plan_type: z.enum(['image/png', 'image/jpeg'])
+// });
+
+// export type fileShape = z.infer<typeof fileSchema>;
+
+//TODO z.instanceoffile, .refine to replace checksum size and type validation
+
+
 
 export const ReadingHistorySchema = z.object({
   captured_at: z.iso.datetime(),
@@ -32,7 +42,7 @@ export const ReadingSchema = z.object({
   lower_count: z.number().int().nullable(),
   upper_count: z.number().int().nullable(),
 
-  positions: z.array(z.unknown()),
+  positions: z.string(),
   duration_seconds: z.number().int(),
   event_type: z.string(),
 });
@@ -135,6 +145,16 @@ export const ImageMimeTypeSchema = z.enum([
   'image/jpeg',
 ]);
 
+export const FloorPlanBytesSchema = z.instanceof(Uint8Array);
+
+
+//* router.get('/floor-plan', (req, res)`
+export const FloorPlanResponseSchema = z.object({
+  plan: FloorPlanBytesSchema,
+  plan_type: ImageMimeTypeSchema,
+});
+
+//* router.post('/floor-plan', (req, res)
 export const FloorPlanUploadSchema = z.object({
   building_id: z.string().uuid(),
   data: z.string().min(1),
