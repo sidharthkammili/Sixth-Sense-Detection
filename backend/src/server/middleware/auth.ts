@@ -125,7 +125,7 @@ export const authenticateCluster: RequestHandler = (req, res, next) => {
             FROM clusters
             WHERE cluster_identifier = ?
               AND enabled = 1
-        `).get(credential); // Use cluster-identifier as credential, to be replaced later
+        `).get(credential); // Use cluster-identifier as credential, will be replaced if there's time
 
         if (!cluster) {
             const error = new HttpError(
