@@ -70,9 +70,6 @@ interface SensorRow {
     //! z and pitch aren't used
 }
 
-
-//TODO it seems like pitch and z aren't really being used elsewhere
-// maybe just remove them from the database??
 interface EnrichedSensorRow extends SensorRow {
     //* add z and pitch from the sensors table
     z: number,

@@ -1,5 +1,3 @@
-// TODO Jose convert to type script
-
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { text, geometry } from '../services/requireValue.mjs';
