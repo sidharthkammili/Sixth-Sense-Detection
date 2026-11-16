@@ -9,5 +9,10 @@ coverage/
 .DS_Store
 screenshots/
 .vscode
+<<<<<<< HEAD
 *.tsbuildinfo
 *dist
+=======
+dist/
+*.tsbuildinfo
+>>>>>>> 91e79424189a73e2c73d569742f9ac9e7dd01b3c
