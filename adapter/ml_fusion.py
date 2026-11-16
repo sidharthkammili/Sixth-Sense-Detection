@@ -3,7 +3,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, List, Tuple
+from typing import Dict, Tuple
 from models import Room, SensorCluster
 
 MAX_HUSKY_BOXES = 10         
@@ -154,8 +154,10 @@ class MultiClusterRoomNet(nn.Module):
         
         decoded = self.spatial_decoder(spatial_features)                   
         occ_prob = torch.sigmoid(decoded[:, 0, :, :])    
-        temp_heatmap = 24.0 + F.relu(decoded[:, 1, :, :])                  
-        density_map = F.relu(decoded[:, 2, :, :])                          
+        temp_heatmap = 24.0 + F.relu(decoded[:, 1, :, :]) 
+
+        # MULTIPLY density by occ_prob to act as a strict spatial noise gate
+        density_map = F.relu(decoded[:, 2, :, :]) * occ_prob                         
         pred_count = density_map.sum(dim=(1, 2))                           
         
         return {"occ_prob": occ_prob, "temp_heatmap": temp_heatmap, "density_map": density_map, "pred_count": pred_count}
@@ -235,8 +237,9 @@ def build_ground_truth_grids(gt_dict: dict, width_x: float = 6.0, length_y: floa
     
     humans = gt_dict.get("humans", [])
     for person in humans:
-        px = float(person["x"]) - origin_x
-        py = float(person["y"]) - origin_y
+        px = float(person.get("x", 0.0)) - origin_x
+        py = float(person.get("y", 0.0)) - origin_y
+        
         gaussian = np.exp(-((xx - px) ** 2 + (yy - py) ** 2) / (2.0 * sigma ** 2))
         occ_grid = np.maximum(occ_grid, gaussian)
         g_sum = np.sum(gaussian)

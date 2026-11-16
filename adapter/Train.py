@@ -127,12 +127,21 @@ class IsaacSimRoomDataset(Dataset):
 def pad_cluster_collate(batch: List[Dict]) -> Dict[str, torch.Tensor]:
     B = len(batch)
     max_N = max(item["num_clusters"] for item in batch)
+    
+    # DYNAMIC GRID PADDING calculation
+    max_h = max(item["grid_h"] for item in batch)
+    max_w = max(item["grid_w"] for item in batch)
 
     thermal_b = torch.zeros((B, max_N, 1, 24, 32), dtype=torch.float32)
     husky_b = torch.zeros((B, max_N, MAX_HUSKY_BOXES, 5), dtype=torch.float32)
     mmwave_b = torch.zeros((B, max_N, 4), dtype=torch.float32)
     pose_b = torch.zeros((B, max_N, 9), dtype=torch.float32)
     awake_b = torch.zeros((B, max_N), dtype=torch.bool)
+    
+    # Pad ground truth grids to maximum dimensions found in batch
+    gt_occ_b = torch.zeros((B, max_h, max_w), dtype=torch.float32)
+    gt_temp_b = torch.full((B, max_h, max_w), 24.0, dtype=torch.float32) 
+    gt_density_b = torch.zeros((B, max_h, max_w), dtype=torch.float32)
 
     for i, item in enumerate(batch):
         n = item["num_clusters"]
@@ -141,6 +150,11 @@ def pad_cluster_collate(batch: List[Dict]) -> Dict[str, torch.Tensor]:
         mmwave_b[i, :n] = item["mmwave"]
         pose_b[i, :n] = item["pose"]
         awake_b[i, :n] = item["awake_mask"]
+        
+        h, w = item["grid_h"], item["grid_w"]
+        gt_occ_b[i, :h, :w] = item["gt_occ"]
+        gt_temp_b[i, :h, :w] = item["gt_temp"]
+        gt_density_b[i, :h, :w] = item["gt_density"]
 
     return {
         "thermal": thermal_b,
@@ -148,13 +162,13 @@ def pad_cluster_collate(batch: List[Dict]) -> Dict[str, torch.Tensor]:
         "mmwave": mmwave_b,
         "pose": pose_b,
         "awake_mask": awake_b,
-        "gt_occ": torch.stack([item["gt_occ"] for item in batch]),
-        "gt_temp": torch.stack([item["gt_temp"] for item in batch]),
-        "gt_density": torch.stack([item["gt_density"] for item in batch]),
+        "gt_occ": gt_occ_b,
+        "gt_temp": gt_temp_b,
+        "gt_density": gt_density_b,
         "gt_count": torch.stack([item["gt_count"] for item in batch]),
-        "grid_h": batch[0]["grid_h"],
-        "grid_w": batch[0]["grid_w"],
-        "resolution": batch[0]["resolution"]
+        "grid_h": max_h,
+        "grid_w": max_w,
+        "resolution": batch[0]["resolution"] 
     }
 
 def train(args):
