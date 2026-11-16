@@ -13,7 +13,7 @@ import { userInfo } from 'node:os';
 import type { Response, Request, NextFunction } from 'express';
 import {DashboardResponse} from '@ssd/contracts';
 import { HttpError } from '../../types/errors/http-error.js';
-import { buildingFor } from '../services/buildingFor.js';
+import { buildingFor, requireRole } from '../services/buildingFor.js';
 
 
 
@@ -66,7 +66,8 @@ router.get('/dashboard', (req : Request, res : Response<DashboardResponse>) => {
 
     // TODO now we need to use building.role to determine if the user has permission to view the dashboard for this building. If not, return a 403 error.
     const building = buildingFor(db, req.query.building_id, req.user.id);
-    
+    requireRole(building.role, ['owner', 'admin']);
+
     const parsedSource = DataSourceSchema.safeParse(req.query.source);
 
     if (!parsedSource.success) {
@@ -177,6 +178,8 @@ router.get('/floor-plan', (req : Request, res : Response<Buffer> ) => {
     req.user.id
   );
 
+  requireRole(building.role, ['owner', 'admin']);
+
   const file = db.prepare(
     'SELECT plan, plan_type FROM buildings WHERE id = ?'
   ).get(building.id) as unknown as floorPlanRow | undefined;
@@ -205,6 +208,8 @@ router.post('/floor-plan', (req : Request<FloorPlanUpload>, res : Response<Floor
 
    // TODO now we need to use building.role to determine if the user has permission to view the dashboard for this building. If not, return a 403 error.
   const building = buildingFor(db, b.building_id, req.user.id);
+
+  requireRole(building.role, ['owner', 'admin']);
 
   requireValue(
     typeof b.data === 'string' &&

@@ -13,7 +13,7 @@ import type { UUID } from 'node:crypto';
 import type { User, Room } from '@ssd/contracts';
 import { BuildingRole } from '../../types/building.js';
 import { userInfo } from 'node:os';
-import { buildingFor } from '../services/buildingFor.js';
+import { buildingFor, requireRole } from '../services/buildingFor.js';
 
 
 // Room is defined as having all values from the room table
@@ -49,13 +49,7 @@ interface SensorRow {
 
 
 
-function requireRole(role: string, allowedRoles: string[]) {
-  requireValue(
-    allowedRoles.includes(role),
-    'You do not have permission to modify this building.',
-    403
-  );
-}
+
 
 function roomFor(db: DatabaseSync, roomId: string, userId: string) {
   const row = db.prepare(`

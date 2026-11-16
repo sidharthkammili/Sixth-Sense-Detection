@@ -28,3 +28,11 @@ export function buildingFor(db: DatabaseSync, id: string, userId: string): build
   requireValue(row, 'Building not found.', 404); // 404 error returned to avoid identifying existing buildings to unauthorized users
   return row;
 }
+
+export function requireRole(role: string, allowedRoles: string[]) {
+  requireValue(
+    allowedRoles.includes(role),
+    'You do not have permission to modify this building.',
+    403
+  );
+}
