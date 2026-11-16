@@ -5,7 +5,6 @@ export const RoomSchema = z.object({
     name: z.string(),
     x: z.number(),
     y: z.number(),
-    z: z.number(),
     width: z.number(),
     height: z.number(),
     capacity: z.number(),
