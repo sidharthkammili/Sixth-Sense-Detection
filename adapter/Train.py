@@ -18,7 +18,6 @@ from ml_fusion import (
     MAX_RADAR_RANGE_M,
     GAUSSIAN_SIGMA_M
 )
-from algorithms import pixel_to_angles
 
 class IsaacSimRoomDataset(Dataset):
     def __init__(self, jsonl_files: List[str]):
@@ -96,8 +95,17 @@ class IsaacSimRoomDataset(Dataset):
             ], dtype=np.float32)
             pose_list.append(p_vec)
 
+        origin_x = float(room_cfg.get("origin_world_x", 0.0))
+        origin_y = float(room_cfg.get("origin_world_y", 0.0))
+
         gt_occ, gt_temp, gt_density, gt_count = build_ground_truth_grids(
-            frame.get("ground_truth", {}), width_x=width_x, length_y=length_y, res=res, sigma=GAUSSIAN_SIGMA_M
+            frame.get("ground_truth", {}), 
+            width_x=width_x, 
+            length_y=length_y, 
+            res=res, 
+            sigma=GAUSSIAN_SIGMA_M,
+            origin_x=origin_x,
+            origin_y=origin_y
         )
 
         return {
@@ -228,9 +236,12 @@ def train(args):
         avg_val_loss = val_loss_total / max(1, len(val_loader))
         scheduler.step(avg_val_loss)
         
+        print(f"Epoch [{epoch:02d}/{args.epochs}] | Train Loss: {avg_train_loss:.4f} | Val Loss: {avg_val_loss:.4f} | Val Headcount Acc: {(exact_count_matches/total_val_frames)*100:.1f}%")
+        
         if avg_val_loss < best_val_loss:
             best_val_loss = avg_val_loss
             torch.save(model.state_dict(), args.weights_out)
+            print(f"  --> [Checkpoint] Saved new best model to '{args.weights_out}'")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

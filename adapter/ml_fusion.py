@@ -57,15 +57,12 @@ class ClusterEncoder(nn.Module):
         
         t_out = self.thermal_branch(thermal.view(B * N, 1, 24, 32))               
         
-        # Reshape Husky and isolate the 5th element (validity mask)
         h_flat = husky.view(B * N, MAX_HUSKY_BOXES, 5)
-        valid_mask = h_flat[:, :, 4:5]  # (B*N, K, 1)
+        valid_mask = h_flat[:, :, 4:5]  
         h_all = self.husky_branch(h_flat)
         
-        # Apply a highly negative value to padded slots so MaxPool explicitly ignores them
         h_all = h_all.masked_fill(valid_mask == 0.0, -1e9)
         h_out = torch.max(h_all, dim=1)[0]                                        
-        # Reset completely empty arrays (all -1e9) back to zeros
         h_out = torch.where(h_out == -1e9, torch.zeros_like(h_out), h_out)
         
         m_out = self.radar_branch(mmwave.view(B * N, 4))                          
@@ -90,7 +87,7 @@ class MultiClusterRoomNet(nn.Module):
         self.cross_attention = nn.MultiheadAttention(
             embed_dim=embed_dim,
             num_heads=num_heads,
-             dropout=0.1,
+            dropout=0.1,
             batch_first=True
         )
         self.post_attn_norm = nn.LayerNorm(embed_dim)
@@ -123,24 +120,20 @@ class MultiClusterRoomNet(nn.Module):
         query_in, cell_xy_m = self._build_dynamic_grid(B, grid_h, grid_w, resolution, device)
         grid_q = self.grid_query_net(query_in)
         
-        # Extract cluster positions and trigonometric headings
         cluster_xy_m = pose[:, :, 0:2] * 10.0                              
         sin_yaw = pose[:, :, 3]
         cos_yaw = pose[:, :, 4]
         
-        # Calculate cell-to-cluster distance
         cell_xy_expand = cell_xy_m.unsqueeze(3).expand(B, grid_h * grid_w, 2, N)
         cluster_xy_expand = cluster_xy_m.transpose(1, 2).unsqueeze(1).expand(B, grid_h * grid_w, 2, N)
         dx = cell_xy_expand[:, :, 0, :] - cluster_xy_expand[:, :, 0, :]    
         dy = cell_xy_expand[:, :, 1, :] - cluster_xy_expand[:, :, 1, :]    
         dist_m = torch.sqrt(dx**2 + dy**2)
         
-        # Calculate relative angle between the grid cell and the cluster's forward vector
         cell_angle = torch.atan2(dy, dx)
         cluster_yaw = torch.atan2(sin_yaw, cos_yaw).unsqueeze(1).expand(B, grid_h * grid_w, N)
         angle_diff = torch.abs(torch.atan2(torch.sin(cell_angle - cluster_yaw), torch.cos(cell_angle - cluster_yaw)))
         
-        # Out of bounds: greater than 9.0m OR outside a 120-degree total FOV (60 deg off-center)
         out_of_range = (dist_m > 9.0) | (angle_diff > math.radians(60.0))
         
         invalid_cluster = (~awake_mask).unsqueeze(1).expand(B, grid_h * grid_w, N)
@@ -161,7 +154,6 @@ class MultiClusterRoomNet(nn.Module):
         
         decoded = self.spatial_decoder(spatial_features)                   
         occ_prob = torch.sigmoid(decoded[:, 0, :, :])    
-        # Ensure decoded output matches the 24.0C simulation baseline                  
         temp_heatmap = 24.0 + F.relu(decoded[:, 1, :, :])                  
         density_map = F.relu(decoded[:, 2, :, :])                          
         pred_count = density_map.sum(dim=(1, 2))                           
@@ -181,7 +173,6 @@ def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
         is_awake = bool(c.awake and data.get("awake", False))
         awake_list.append(is_awake)
         
-        # Navigate new readings wrapper or fallback to base data
         readings = data.get("readings", data)
         
         t_raw = readings.get("thermal", [])
@@ -233,7 +224,7 @@ def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
         "awake_mask": torch.tensor(np.array(awake_list, dtype=bool)).unsqueeze(0)
     }
 
-def build_ground_truth_grids(gt_dict: dict, width_x: float = 6.0, length_y: float = 6.0, res: float = 0.25, sigma: float = GAUSSIAN_SIGMA_M) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+def build_ground_truth_grids(gt_dict: dict, width_x: float = 6.0, length_y: float = 6.0, res: float = 0.25, sigma: float = GAUSSIAN_SIGMA_M, origin_x: float = 0.0, origin_y: float = 0.0) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     grid_w, grid_h = int(np.ceil(width_x / res)), int(np.ceil(length_y / res))
     occ_grid = np.zeros((grid_h, grid_w), dtype=np.float32)
     density_grid = np.zeros((grid_h, grid_w), dtype=np.float32)
@@ -244,7 +235,8 @@ def build_ground_truth_grids(gt_dict: dict, width_x: float = 6.0, length_y: floa
     
     humans = gt_dict.get("humans", [])
     for person in humans:
-        px, py = float(person["x"]), float(person["y"])
+        px = float(person["x"]) - origin_x
+        py = float(person["y"]) - origin_y
         gaussian = np.exp(-((xx - px) ** 2 + (yy - py) ** 2) / (2.0 * sigma ** 2))
         occ_grid = np.maximum(occ_grid, gaussian)
         g_sum = np.sum(gaussian)
@@ -267,7 +259,6 @@ def compute_multitask_loss(outputs: Dict[str, torch.Tensor], gt_occ: torch.Tenso
     return (10.0 * loss_occ) + (1.0 * loss_temp) + (50.0 * loss_density) + (2.0 * loss_count)
 
 @torch.no_grad()
-@torch.no_grad()
 def ml_update_room_state(room: Room, model: MultiClusterRoomNet, prob_threshold: float = 0.65) -> Dict:
     model.eval()
     batch = extract_room_tensors(room)
@@ -277,11 +268,9 @@ def ml_update_room_state(room: Room, model: MultiClusterRoomNet, prob_threshold:
         grid_h=room.grid_h, grid_w=room.grid_w, resolution=room.resolution
     )
     
-    # Smooth temperature updates (70% new frame, 30% historical)
     new_heatmap = outputs["temp_heatmap"][0].cpu().numpy().astype(float)
     room.heatmap = (0.7 * new_heatmap) + (0.3 * room.heatmap)
     
-    # Smooth occupancy probability maps before NMS to reduce flicker
     prob_tensor = outputs["occ_prob"].unsqueeze(1)
     
     local_max = F.max_pool2d(prob_tensor, kernel_size=3, stride=1, padding=1)
