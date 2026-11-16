@@ -121,17 +121,30 @@ def udp_listener_thread():
                 active_room.add_cluster(new_cluster)
                 clusters[cid] = new_cluster
             
-            is_simulated = isinstance(payload.get("thermal"), dict)
+            is_simulated = isinstance(payload.get("readings", payload).get("thermal"), dict)
             data_source = "isaac_sim" if is_simulated else "physical"
 
-            if is_simulated:
-                payload["thermal"] = payload["thermal"].get("pixels_c", [])
+            # Normalize data safely, bridging old and new formats
+            readings = payload.get("readings", payload)
             
-            husky = payload.get("husky", {})
+            thermal_data = readings.get("thermal")
+            if isinstance(thermal_data, dict):
+                readings["thermal"] = thermal_data.get("values", thermal_data.get("pixels_c", []))
+            
+            husky = readings.get("husky", {})
             if "boxes" in husky:
                 for box in husky["boxes"]:
+                    # Safely map old CamelCase keys to new lowercase keys if needed
                     if "xCenter" in box: box["x"] = box.pop("xCenter")
                     if "yCenter" in box: box["y"] = box.pop("yCenter")
+                    if "width" in box: box["w"] = box.pop("width")
+                    if "height" in box: box["h"] = box.pop("height")
+                    if "ID" in box: box["id"] = box.pop("ID")
+            
+            if "readings" in payload:
+                payload["readings"] = readings
+            else:
+                payload.update(readings)
             
             clusters[cid].update_telemetry(payload)
             

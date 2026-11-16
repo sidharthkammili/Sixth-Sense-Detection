@@ -181,9 +181,14 @@ def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
         is_awake = bool(c.awake and data.get("awake", False))
         awake_list.append(is_awake)
         
-        t_flat = data.get("thermal", [])
-        if isinstance(t_flat, dict): 
-            t_flat = t_flat.get("pixels_c", [])
+        # Navigate new readings wrapper or fallback to base data
+        readings = data.get("readings", data)
+        
+        t_raw = readings.get("thermal", [])
+        if isinstance(t_raw, dict): 
+            t_flat = t_raw.get("values", t_raw.get("pixels_c", []))
+        else:
+            t_flat = t_raw
             
         if len(t_flat) == 768 and is_awake:
             t_grid = (np.array(t_flat, dtype=np.float32).reshape(1, 24, 32) - AMBIENT_TEMP) / (HUMAN_TEMP - AMBIENT_TEMP)
@@ -191,7 +196,7 @@ def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
             t_grid = np.zeros((1, 24, 32), dtype=np.float32)
         thermal_list.append(t_grid)
         
-        boxes = data.get("husky", {}).get("boxes", []) if is_awake else []
+        boxes = readings.get("husky", {}).get("boxes", []) if is_awake else []
         h_tensor = np.zeros((MAX_HUSKY_BOXES, 5), dtype=np.float32)
         for i, b in enumerate(boxes[:MAX_HUSKY_BOXES]):
             x = float(b.get("x", b.get("xCenter", 160.0))) / 320.0
@@ -201,8 +206,8 @@ def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
             h_tensor[i] = [x, y, w, h, 1.0]
         husky_list.append(h_tensor)
         
-        mm = data.get("mmwave", {}) if is_awake else {}
-        r_val = float(mm.get("range", mm.get("range_m", 0.0))) / MAX_RADAR_RANGE_M
+        mm = readings.get("mmwave", {}) if is_awake else {}
+        r_val = float(mm.get("range_m", mm.get("range", 0.0))) / MAX_RADAR_RANGE_M
         m_vec = np.array([
             1.0 if mm.get("motion", False) else 0.0,
             np.clip(r_val, 0.0, 1.0),

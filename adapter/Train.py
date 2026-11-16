@@ -49,9 +49,12 @@ class IsaacSimRoomDataset(Dataset):
             is_awake = bool(c.get("awake", False))
             awake_list.append(is_awake)
 
-            t_raw = c.get("thermal", [])
+            readings = c.get("readings", c)
+
+            t_raw = readings.get("thermal", [])
             if isinstance(t_raw, dict):
-                t_raw = t_raw.get("pixels_c", [])
+                t_raw = t_raw.get("values", t_raw.get("pixels_c", []))
+            
             if len(t_raw) == 768 and is_awake:
                 t_arr = np.nan_to_num(np.array(t_raw, dtype=np.float32), nan=22.0)
                 t_grid = (t_arr.reshape(1, 24, 32) - 20.0) / 20.0
@@ -59,7 +62,7 @@ class IsaacSimRoomDataset(Dataset):
                 t_grid = np.zeros((1, 24, 32), dtype=np.float32)
             thermal_list.append(t_grid)
 
-            boxes = c.get("husky", {}).get("boxes", []) if is_awake else []
+            boxes = readings.get("husky", {}).get("boxes", []) if is_awake else []
             h_tensor = np.zeros((MAX_HUSKY_BOXES, 5), dtype=np.float32)
             for i, b in enumerate(boxes[:MAX_HUSKY_BOXES]):
                 x = float(b.get("x", b.get("xCenter", 160.0))) / 320.0
@@ -69,8 +72,8 @@ class IsaacSimRoomDataset(Dataset):
                 h_tensor[i] = [x, y, w, h, 1.0]
             husky_list.append(h_tensor)
 
-            mm = c.get("mmwave", {}) if is_awake else {}
-            r_val = float(mm.get("range", mm.get("range_m", 0.0))) / MAX_RADAR_RANGE_M
+            mm = readings.get("mmwave", {}) if is_awake else {}
+            r_val = float(mm.get("range_m", mm.get("range", 0.0))) / MAX_RADAR_RANGE_M
             m_vec = np.array([
                 1.0 if mm.get("motion", False) else 0.0,
                 np.clip(r_val, 0.0, 1.0),

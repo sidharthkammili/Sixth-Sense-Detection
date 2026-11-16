@@ -1,5 +1,6 @@
 import time
 import numpy as np
+from datetime import datetime
 from dataclasses import dataclass, field
 from typing import List, Dict
 
@@ -37,7 +38,18 @@ class SensorCluster:
 
     def update_telemetry(self, payload: Dict):
         self.awake = payload.get("awake", False)
-        self.sensor_timestamp = payload.get("packet_unix_timestamp_ms", int(time.time() * 1000)) 
+
+        # Handle new ISO 8601 string or fallback to old unix timestamp
+        captured_at = payload.get("captured_at")
+        if captured_at:
+            try:
+                dt = datetime.fromisoformat(captured_at.replace("Z", "+00:00"))
+                self.sensor_timestamp = int(dt.timestamp() * 1000)
+            except ValueError:
+                self.sensor_timestamp = int(time.time() * 1000)
+        else:
+            self.sensor_timestamp = payload.get("packet_unix_timestamp_ms", int(time.time() * 1000))
+        
         self.last_seen = time.time()
         self.raw_telemetry = payload
 
