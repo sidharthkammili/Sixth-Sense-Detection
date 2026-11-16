@@ -13,22 +13,25 @@ import { userInfo } from 'node:os';
 import type { Response, Request, NextFunction } from 'express';
 import {DashboardResponse} from '@ssd/contracts';
 import { HttpError } from '../../types/errors/http-error.js';
+import { buildingFor } from '../services/buildingFor.js';
+
+
 
 const router = Router();
 
 // imported Building from @ssd/contracts
-function buildingFor(id: string, user: User, db: DatabaseSync): Building {
-    const row = db.prepare(`
-      SELECT b.id, b.name, b.plan_type
-      FROM buildings AS b
-      JOIN user_buildings AS ub
-        ON ub.building_id = b.id
-      WHERE ub.user_id = ?  AND ub.building_id = ?
-      `).get(user.id, id) as unknown as Building | undefined;
+// function buildingFor(id: string, user: User, db: DatabaseSync): Building {
+//     const row = db.prepare(`
+//       SELECT b.id, b.name, b.plan_type
+//       FROM buildings AS b
+//       JOIN user_buildings AS ub
+//         ON ub.building_id = b.id
+//       WHERE ub.user_id = ?  AND ub.building_id = ?
+//       `).get(user.id, id) as unknown as Building | undefined;
 
-    requireValue(row, 'Building not found.', 404);
-    return row;
-}
+//     requireValue(row, 'Building not found.', 404);
+//     return row;
+// }
 
 interface heatmapRow {
     occupied_seconds: number,
@@ -61,8 +64,8 @@ router.get('/dashboard', (req : Request, res : Response<DashboardResponse>) => {
     // Validate source query parameter
     requireValue(req.query.source && typeof req.query.source === 'string', 'Missing source query parameter.');
 
-
-    const building = buildingFor(req.query.building_id, req.user, db)
+    // TODO now we need to use building.role to determine if the user has permission to view the dashboard for this building. If not, return a 403 error.
+    const building = buildingFor(db, req.query.building_id, req.user.id);
     
     const parsedSource = DataSourceSchema.safeParse(req.query.source);
 
@@ -166,10 +169,12 @@ router.get('/floor-plan', (req : Request, res : Response<Buffer> ) => {
   requireValue(req.query.building_id && typeof req.query.building_id === 'string', 'Missing building_id query parameter.');
   // Validate user authentication
   requireValue(req.user, 'User not authenticated.', 401);
+
+   // TODO now we need to use building.role to determine if the user has permission to view the dashboard for this building. If not, return a 403 error.
   const building = buildingFor(
+    db,
     req.query.building_id,
-    req.user,
-    db
+    req.user.id
   );
 
   const file = db.prepare(
@@ -197,7 +202,9 @@ router.post('/floor-plan', (req : Request<FloorPlanUpload>, res : Response<Floor
   // Validate user authentication
   requireValue(req.user, 'You must be logged in to upload a floor plan.', 401);
   
-  const building = buildingFor(b.building_id, req.user, db);
+
+   // TODO now we need to use building.role to determine if the user has permission to view the dashboard for this building. If not, return a 403 error.
+  const building = buildingFor(db, b.building_id, req.user.id);
 
   requireValue(
     typeof b.data === 'string' &&

@@ -13,13 +13,8 @@ import type { UUID } from 'node:crypto';
 import type { User, Room } from '@ssd/contracts';
 import { BuildingRole } from '../../types/building.js';
 import { userInfo } from 'node:os';
+import { buildingFor } from '../services/buildingFor.js';
 
-interface buildingRow {
-  id: UUID;
-  name: string;
-  plan_type: string;
-  role: BuildingRole;
-}
 
 // Room is defined as having all values from the room table
 // enriched room adds the building name and the role of the user in that building
@@ -53,21 +48,6 @@ interface SensorRow {
 
 
 
-
-// ? I thought we were going to make most ID's of tpye UUID, but the requests send them as strings. Is there a way to convert them??
-function buildingFor(db: DatabaseSync, id: string, userId: string): buildingRow {
-  const row = db.prepare(`
-    SELECT b.id, b.name, b.plan_type, ub.role
-    FROM buildings AS b
-    JOIN user_buildings AS ub
-      ON ub.building_id = b.id
-    WHERE b.id = ?
-      AND ub.user_id = ?
-  `).get(id, userId) as unknown as buildingRow | undefined;
-
-  requireValue(row, 'Building not found.', 404); // 404 error returned to avoid identifying existing buildings to unauthorized users
-  return row;
-}
 
 function requireRole(role: string, allowedRoles: string[]) {
   requireValue(
