@@ -13,7 +13,7 @@ export const SensorSchema = z.object({
 
 export type Sensor = z.infer<typeof SensorSchema>;
 
-export const ClusterSensorConfigSchema = SensorSchema.omit({id: true})
+export const ClusterSensorConfigSchema = SensorSchema.omit({id: true, cluster_id: true});
 
 export type ClusterSensorConfig = z.infer<typeof ClusterSensorConfigSchema>;
 
