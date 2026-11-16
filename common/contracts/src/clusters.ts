@@ -83,6 +83,7 @@ export type ClusterParams = z.infer<typeof ClusterParamsSchema>;
 //request
 export const ClusterPatchRequestSchema = z.object({
   room_id: z.string().optional(),
+  // If sensors are provided, omitted sensors will be removed, but if sensors are not provided thye will be unchanged
   sensors: z.array(SensorRequestSchema).optional(),
 });
 
