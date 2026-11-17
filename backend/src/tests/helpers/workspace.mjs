@@ -7,7 +7,9 @@ import { createApplication } from '../../server/app.js';
 export async function workspace(t, options = {}) {
   const temporaryRoot = resolve(tmpdir());
   const directory = mkdtempSync(join(temporaryRoot, 'ssd-regression-'));
-  const application = createApplication({ dataDir: directory, demoEnabled: false, secureCookies: false, ...options });
+  const { prepareStore, ...applicationOptions } = options;
+  prepareStore?.(directory);
+  const application = createApplication({ dataDir: directory, demoEnabled: false, secureCookies: false, ...applicationOptions });
   const server = application.app.listen(0, '127.0.0.1');
   await new Promise((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); });
   t.after(async () => {

@@ -229,7 +229,7 @@ router.post('/sensors', authenticate, (req, res, next) => {
 });
 
 // Partially update an existing sensor.
-router.patch('/sensors/:id', authenticate, (req: Request<SensorsPatchRequest>, res: Response<SensorsPatchResponse>, next: NextFunction) => {
+router.patch('/sensors/:id', authenticate, (req: Request<{ id: string }, SensorsPatchResponse, SensorsPatchRequest>, res: Response<SensorsPatchResponse>, next: NextFunction) => {
     try {
         const db = req.app.locals.db;
         const user = req.user;
@@ -240,9 +240,6 @@ router.patch('/sensors/:id', authenticate, (req: Request<SensorsPatchRequest>, r
 
         // Check if the sensor exists and the user can edit it.
         const sensor = sensorFor(db, req.params.id, user);
-
-        const updates = [];
-        const values = [];
 
         // Determine the target cluster, checking its permissions if changed.
         let targetClusterId = sensor.cluster_id;
@@ -256,51 +253,32 @@ router.patch('/sensors/:id', authenticate, (req: Request<SensorsPatchRequest>, r
 
             targetClusterId = targetCluster.id;
 
-            if (targetClusterId !== sensor.cluster_id) {
-                updates.push('cluster_id = ?');
-                values.push(targetClusterId);
-            }
         }
         
         // Check uniqueness against the sensor's destination cluster and type.
         if (
-            targetClusterId !== sensor.cluster_id
+            targetClusterId !== sensor.cluster_id || (body.type !== undefined && body.type !== sensor.type)
         ) {
             ensureUniqueSensorType(
                 db,
                 targetClusterId,
-                sensor.type,
+                body.type ?? sensor.type,
                 sensor.id
             );
         }
 
-        db.prepare(`
-        INSERT INTO sensors (
-            cluster_id,
-            type,
-            x,
-            y,
-            z,
-            pitch,
-            rotation
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(cluster_id, type)
-        DO UPDATE SET
-            x = excluded.x,
-            y = excluded.y,
-            z = excluded.z,
-            pitch = excluded.pitch,
-            rotation = excluded.rotation
-        `).run(
-            targetClusterId,
-            body.type ?? sensor.type,
-            body.x ?? sensor.x,
-            body.y ?? sensor.y,
-            body.z ?? sensor.z,
-            body.pitch ?? sensor.pitch,
-            body.rotation ?? sensor.rotation,
-        );
+        // UPDATE the addressed record; an upsert can create a second sensor
+        // without an ID/name when its type or cluster changes.
+        const fields = ['cluster_id', 'name', 'type', 'x', 'y', 'z', 'pitch', 'rotation'] as const;
+        const updates: string[] = [];
+        const values: (string | number)[] = [];
+        for (const field of fields) {
+            if (body[field] !== undefined) {
+                updates.push(`${field} = ?`);
+                values.push(body[field]);
+            }
+        }
+        db.prepare(`UPDATE sensors SET ${updates.join(', ')} WHERE id = ?`).run(...values, sensor.id);
 
         const updatedSensor = db.prepare(`
             SELECT
@@ -310,6 +288,8 @@ router.patch('/sensors/:id', authenticate, (req: Request<SensorsPatchRequest>, r
                 type,
                 x,
                 y,
+                z,
+                pitch,
                 rotation,
                 enabled
             FROM sensors
