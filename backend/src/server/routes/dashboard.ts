@@ -178,7 +178,7 @@ router.get('/floor-plan', (req : Request, res : Response<Buffer> ) => {
     'SELECT plan, plan_type FROM buildings WHERE id = ?'
   ).get(building.id) as unknown as floorPlanRow | undefined;
 
-  requireValue(file, 'No floor plan uploaded.', 404);
+  requireValue(file?.plan != null && file.plan_type != null, 'No floor plan uploaded.', 404);
 
   // requireValue(file?.plan_type, 'No floor plan type found.', 404);
   const parsedFile = FloorPlanResponseSchema.parse(file);
