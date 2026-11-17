@@ -99,8 +99,6 @@ router.get('/dashboard', (req : Request, res : Response<DashboardResponse>) => {
             ? ReadingRowSchema.parse(row)
             : undefined;
 
-        requireValue(latest, 'Latest reading not found.', 404);
-
         const heat = db.prepare(`
             SELECT 
             COALESCE(SUM(CASE WHEN present THEN duration_seconds ELSE 0 END),0) AS occupied_seconds, 
@@ -117,15 +115,11 @@ router.get('/dashboard', (req : Request, res : Response<DashboardResponse>) => {
         const age = latest ? Math.max(0, Math.floor((Date.now() - Date.parse(latest.captured_at)) / 1000)) : null;
 
 
-        //! Does age have to be checked for null, it seems it can't be null based on the return below
-        requireValue(age !== null, 'Heatmap data not found.', 404);
-
-
-        return { ...room, restricted: Boolean(room.restricted), latest: latest ? { ...latest, present: Boolean(latest.present), positions: JSON.parse(latest.positions), age_seconds: age, stale: age > 60 } : null, heatmap: { occupied_minutes: heat.occupied_seconds / 60, observed_minutes: heat.observed_seconds / 60, occupied_fraction: heat.observed_seconds ? heat.occupied_seconds / heat.observed_seconds : null, entry_events: heat.entries } };
+        return { ...room, restricted: Boolean(room.restricted), latest: latest && age !== null ? { ...latest, present: Boolean(latest.present), positions: JSON.parse(latest.positions), age_seconds: age, stale: age > 60 } : null, heatmap: { occupied_minutes: heat.occupied_seconds / 60, observed_minutes: heat.observed_seconds / 60, occupied_fraction: heat.observed_seconds ? heat.occupied_seconds / heat.observed_seconds : null, entry_events: heat.entries } };
     })
     
 
-    const selected = req.query.room_id || rooms[0]?.id;
+    const selected = req.query.room_id || rooms[0]?.id || null;
     if (selected) {
         requireValue(rooms.some(r => r.id === selected), 'Room not found.', 404)
     };
