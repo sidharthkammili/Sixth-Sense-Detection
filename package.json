@@ -12,8 +12,8 @@
     "typecheck": "npm run typecheck --workspace=@ssd/backend",
     "start": "node --env-file-if-exists=.env backend/dist/server/index.js",
     "dev": "npm run dev --workspace=@ssd/backend",
-    "test": "node --test backend/tests/*.test.mjs",
-    "check": "node backend/scripts/check.mjs",
+    "test": "npm run build && node backend/src/scripts/test.mjs",
+    "check": "node backend/src/scripts/check.mjs",
     "create-client": "node backend/scripts/create-client.mjs",
     "sensor-key": "node backend/scripts/sensor-key.mjs",
     "simulate": "node backend/scripts/simulate.mjs"
