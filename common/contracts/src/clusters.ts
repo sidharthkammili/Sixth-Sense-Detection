@@ -49,6 +49,7 @@ export const ClusterPostRequestSchema = z.object({
 export const ClusterSchema = z.object({
   id: z.string(),
   cluster_identifier: z.string(),
+  room_id: z.string(),
   enabled: z.boolean(),
   sensors: z.array(SensorSchema),
 })
@@ -84,7 +85,7 @@ export type ClusterParams = z.infer<typeof ClusterParamsSchema>;
 export const ClusterPatchRequestSchema = z.object({
   room_id: z.string().optional(),
   // If sensors are provided, omitted sensors will be removed, but if sensors are not provided thye will be unchanged
-  sensors: z.array(SensorRequestSchema).optional(),
+  sensors: z.array(ClusterSensorConfigSchema).optional(),
 });
 
 export type ClustersPatchRequest = z.infer<typeof ClusterPatchRequestSchema>;
