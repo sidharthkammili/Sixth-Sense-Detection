@@ -10,7 +10,7 @@ const router = Router();
 import { requireValue } from '../services/requireValue.js';
 import { DatabaseSync } from 'node:sqlite';
 import type { UUID } from 'node:crypto';
-import { type User, type Room, RoomPostRequestSchema, RoomPatchRequestSchema } from '@ssd/contracts';
+import { type User, type Room, RoomPostRequestSchema, RoomPatchRequestSchema, RoomGeometrySchema } from '@ssd/contracts';
 import { BuildingRole } from '../../types/building.js';
 import { userInfo } from 'node:os';
 import { buildingFor, requireRole } from '../services/buildingFor.js';
@@ -190,6 +190,7 @@ router.patch('/rooms/:id', (req, res, next) => {
     );
 
     requireRole(room.role, ['owner', 'admin']);
+    RoomGeometrySchema.parse({ ...room, ...b });
     
     const updates: string[] = [];
     const values: (string | number | null)[] = [];
