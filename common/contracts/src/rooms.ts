@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { SensorSchema } from "./clusters.js";
 
 export const RoomSchema = z.object({
     id: z.string(),
@@ -14,25 +15,8 @@ export const RoomSchema = z.object({
 
 export type Room = z.infer<typeof RoomSchema>;
 
-export const FloorPlanPostRequestSchema = RoomSchema.omit({id: true});
+export const RoomResponseSchema = z.array(RoomSchema.extend(z.array(SensorSchema)));
 
-export type FloorPlanPostRequest = z.infer<typeof FloorPlanPostRequestSchema>;
+export type RoomGetResponse = z.infer<typeof RoomResponseSchema>;
 
-export const FloorPlanPatchRequestSchema = RoomSchema.omit({id: true}).partial();
-
-export type FloorPlanPatchRequest = z.infer<typeof FloorPlanPatchRequestSchema>;
-
-// TODO router.get('/floor-plan', (req, res)
-// response
-export const FloorPlanGetResponseSchema = z.object({
-    // TODO fill in response body for this endpoint
-});
-
-export type FloorPlanGetResponse = z.infer<typeof FloorPlanGetResponseSchema>;
-
-// response
-export const FloorPlanPostResponseSchema = z.object({
-    // TODO fill in response body for this endpoint
-});
-
-export type FloorPlanPostResponse = z.infer<typeof FloorPlanPostResponseSchema>;
+export type RoomPostResponse = z.infer<typeof RoomResponseSchema>;
