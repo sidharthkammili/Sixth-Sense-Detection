@@ -21,19 +21,22 @@ from ml_fusion import (
 
 class IsaacSimRoomDataset(Dataset):
     def __init__(self, jsonl_files: List[str]):
-        self.frames: List[Dict] = []
+        # Store raw strings instead of parsed dictionaries to prevent cluster OOM errors
+        self.frame_strings: List[str] = []
         for filepath in jsonl_files:
             with open(filepath, "r", encoding="utf-8") as f:
                 for line in f:
                     line = line.strip()
                     if line:
-                        self.frames.append(json.loads(line))
+                        self.frame_strings.append(line)
 
     def __len__(self) -> int:
-        return len(self.frames)
+        return len(self.frame_strings)
 
     def __getitem__(self, idx: int) -> Dict:
-        frame = self.frames[idx]
+        # Lazy load: Parse the JSON string into memory only when the DataLoader requests it
+        frame = json.loads(self.frame_strings[idx])
+        
         room_cfg = frame.get("room", {})
         width_x = float(room_cfg.get("width_x", 6.0))
         length_y = float(room_cfg.get("length_y", 6.0))
@@ -177,6 +180,11 @@ def train(args):
         print(f"[Train] No .jsonl files found in '{args.data_dir}'.")
         return
 
+    # Apply the episodes argument to slice the dataset
+    if args.episodes > 0:
+        jsonl_files = jsonl_files[:args.episodes]
+        print(f"[Train] Running with {len(jsonl_files)} episodes.")
+
     split_idx = max(1, int(len(jsonl_files) * 0.8))
     train_files = jsonl_files[:split_idx]
     val_files = jsonl_files[split_idx:] if len(jsonl_files) > 1 else jsonl_files
@@ -184,9 +192,24 @@ def train(args):
     train_ds = IsaacSimRoomDataset(train_files)
     val_ds = IsaacSimRoomDataset(val_files)
 
-    train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True, collate_fn=pad_cluster_collate)
-    val_loader = DataLoader(val_ds, batch_size=args.batch_size, shuffle=False, collate_fn=pad_cluster_collate)
-
+    # num_workers and pin_memory setup for cluster multi-processing
+    train_loader = DataLoader(
+        train_ds, 
+        batch_size=args.batch_size, 
+        shuffle=True, 
+        collate_fn=pad_cluster_collate,
+        num_workers=4,
+        pin_memory=True
+    )
+    val_loader = DataLoader(
+        val_ds, 
+        batch_size=args.batch_size, 
+        shuffle=False, 
+        collate_fn=pad_cluster_collate,
+        num_workers=4,
+        pin_memory=True
+    )
+    
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = MultiClusterRoomNet(embed_dim=128, num_heads=4).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
@@ -242,9 +265,12 @@ def train(args):
                     batch["gt_density"].to(device), batch["gt_count"].to(device)
                 )
                 val_loss_total += v_loss.item()
-                pred_discrete = torch.round(outputs["pred_count"]).long().cpu()
-                gt_discrete = torch.round(batch["gt_count"]).long()
+                
+                # Squeeze the tensors to prevent 2D broadcasting matrix bugs during evaluation
+                pred_discrete = torch.round(outputs["pred_count"].squeeze()).long().cpu()
+                gt_discrete = torch.round(batch["gt_count"].squeeze()).long().cpu()
                 exact_count_matches += (pred_discrete == gt_discrete).sum().item()
+                
                 total_val_frames += gt_discrete.numel()
 
         avg_val_loss = val_loss_total / max(1, len(val_loader))
@@ -264,5 +290,6 @@ if __name__ == "__main__":
     parser.add_argument("--epochs", type=int, default=35)
     parser.add_argument("--batch_size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--episodes", type=int, default=200, help="Number of episodes to train on")
     args = parser.parse_args()
     train(args)
