@@ -22,8 +22,12 @@ export const RoomPatchRequestSchema = RoomSchema.omit({id: true}).partial();
 
 export type RoomPatchRequest = z.infer<typeof RoomPatchRequestSchema>;
 
-export const RoomResponseSchema = z.array(RoomSchema.extend({sensors: z.array(SensorSchema)}));
+const RoomWithSensorsSchema = RoomSchema.extend({ building_id: z.uuid(), sensors: z.array(SensorSchema) });
+
+export const RoomResponseSchema = z.object({ rooms: z.array(RoomWithSensorsSchema) });
 
 export type RoomGetResponse = z.infer<typeof RoomResponseSchema>;
 
-export type RoomPostResponse = z.infer<typeof RoomResponseSchema>;
+export const RoomPostResponseSchema = z.object({ room: RoomWithSensorsSchema });
+
+export type RoomPostResponse = z.infer<typeof RoomPostResponseSchema>;
