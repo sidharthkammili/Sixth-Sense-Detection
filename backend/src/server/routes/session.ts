@@ -161,7 +161,7 @@ router.post('/login', async (req : Request<LoginPostRequest>, res : Response<Log
   }
 
   const user = db.prepare(`
-    SELECT id, email, names
+    SELECT id, email, name, password_hash
     FROM users
     WHERE email = ?
   `).get(email) as unknown as UserRow | undefined;
@@ -178,8 +178,14 @@ router.post('/login', async (req : Request<LoginPostRequest>, res : Response<Log
 
   res.set(session.headers);
 
+  const publicUser = {
+    id: user.id,
+    email: user.email,
+    name: user.name
+  }
+
   return res.status(200).json({
-    user: user,
+    user: publicUser,
     csrf: session.csrf,
   });
 });
