@@ -1,0 +1,51 @@
+{
+  "name": "@ssd/contracts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+  ".": {
+    "types": "./dist/index.d.ts",
+    "import": "./dist/index.js"
+  },
+  "./alerts": {
+    "types": "./dist/alerts.d.ts",
+    "import": "./dist/alerts.js"
+  },
+  "./session": {
+    "types": "./dist/session.d.ts",
+    "import": "./dist/session.js"
+  },
+  "./buildings": {
+    "types": "./dist/buildings.d.ts",
+    "import": "./dist/buildings.js"
+  },
+  "./clusters": {
+    "types": "./dist/clusters.d.ts",
+    "import": "./dist/clusters.js"
+  },
+  "./rooms": {
+    "types": "./dist/rooms.d.ts",
+    "import": "./dist/rooms.js"
+  },
+  "./sensors": {
+    "types": "./dist/sensors.d.ts",
+    "import": "./dist/sensors.js"
+  },
+  "./telemetry": {
+    "types": "./dist/telemetry.d.ts",
+    "import": "./dist/telemetry.js"
+  },
+  "./dashboard": {
+    "types": "./dist/dashboard.d.ts",
+    "import": "./dist/dashboard.js"
+  }
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}

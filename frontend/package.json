@@ -1,0 +1,9 @@
+{
+  "name": "@ssd/frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ssd/contracts": "^1.0.0"
+  }
+}

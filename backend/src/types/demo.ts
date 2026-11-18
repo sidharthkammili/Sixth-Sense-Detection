@@ -1,0 +1,1 @@
+export type SeedData = [string, number, number, number, number, number, number, number, number, number];
