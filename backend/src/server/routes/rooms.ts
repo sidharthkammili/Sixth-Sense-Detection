@@ -8,16 +8,13 @@ const router = Router();
 import { requireValue } from '../services/requireValue.js';
 import { DatabaseSync } from 'node:sqlite';
 import type { UUID } from 'node:crypto';
-import type { User, Room } from '@ssd/contracts';
+import { type User, type Room, RoomPostRequestSchema, RoomPatchRequestSchema, RoomGeometrySchema } from '@ssd/contracts';
 import { BuildingRole } from '../../types/building.js';
 import { userInfo } from 'node:os';
+import { buildingFor, requireRole } from '../services/buildingFor.js';
+import { HttpError } from '../../types/errors/http-error.js';
+import { parse } from 'node:path';
 
-interface buildingRow {
-  id: UUID;
-  name: string;
-  plan_type: string;
-  role: BuildingRole;
-}
 
 // Room is defined as having all values from the room table
 // enriched room adds the building name and the role of the user in that building
@@ -52,28 +49,7 @@ interface SensorRow {
 
 
 
-// ? I thought we were going to make most ID's of tpye UUID, but the requests send them as strings. Is there a way to convert them??
-function buildingFor(db: DatabaseSync, id: string, userId: string): buildingRow {
-  const row = db.prepare(`
-    SELECT b.id, b.name, b.plan_type, ub.role
-    FROM buildings AS b
-    JOIN user_buildings AS ub
-      ON ub.building_id = b.id
-    WHERE b.id = ?
-      AND ub.user_id = ?
-  `).get(id, userId) as unknown as buildingRow | undefined;
 
-  requireValue(row, 'Building not found.', 404); // 404 error returned to avoid identifying existing buildings to unauthorized users
-  return row;
-}
-
-function requireRole(role: string, allowedRoles: string[]) {
-  requireValue(
-    allowedRoles.includes(role),
-    'You do not have permission to modify this building.',
-    403
-  );
-}
 
 function roomFor(db: DatabaseSync, roomId: string, userId: string) {
   const row = db.prepare(`
@@ -133,13 +109,19 @@ router.get('/rooms', (req, res) => {
     `).all(room.id) as unknown as SensorRow[] | undefined
   }));
 
-  return res.json({ result });
+  return res.json({ rooms: result });
 });
 
 router.post('/rooms', (req, res, next) => {
   try {
     const db = req.app.locals.db;
-    const b = req.body;
+    const parsedBody = RoomPostRequestSchema.safeParse(req.body);
+
+    if(!parsedBody.success){
+      throw new HttpError(400, "Invalid Request Shape");
+    }
+
+    const b = parsedBody.data;
 
     requireValue(req.user, 'You must be logged in to create a room.', 401);
 
@@ -151,17 +133,6 @@ router.post('/rooms', (req, res, next) => {
     
     requireRole(building.role, ['owner', 'admin']);
 
-    const name = text(b.name, 'name');
-    const g = geometry(b);
-
-    requireValue(
-      Number.isInteger(b.capacity) &&
-      b.capacity >= 1 &&
-      b.capacity <= 100_000 &&
-      typeof b.restricted === 'boolean',
-      'Supply a positive capacity and a restriction setting.'
-    );
-
     const id = randomUUID();
 
     db.prepare(`
@@ -172,13 +143,13 @@ router.post('/rooms', (req, res, next) => {
     `).run(
       id,
       building.id,
-      name,
+      b.name,
       b.capacity,
       Number(b.restricted),
-      g.x,
-      g.y,
-      g.width,
-      g.height
+      b.x,
+      b.y,
+      b.width,
+      b.height
     );
 
     const room = db.prepare(
@@ -200,7 +171,13 @@ router.post('/rooms', (req, res, next) => {
 router.patch('/rooms/:id', (req, res, next) => {
   try {
     const db = req.app.locals.db;
-    const b = req.body;
+    const parsedBody = RoomPatchRequestSchema.safeParse(req.body);
+
+    if(!parsedBody.success){
+      throw new HttpError(400, "Invalid Request Shape");
+    }
+
+    const b = parsedBody.data;
 
     requireValue(req.user, 'You must be logged in to update a room.', 401);
 
@@ -211,38 +188,57 @@ router.patch('/rooms/:id', (req, res, next) => {
     );
 
     requireRole(room.role, ['owner', 'admin']);
+    RoomGeometrySchema.parse({ ...room, ...b });
+    
+    const updates: string[] = [];
+    const values: (string | number | null)[] = [];
 
-    const name = text(b.name, 'name');
-    const g = geometry(b);
+    if (b.name !== undefined) {
+      updates.push('name = ?');
+      values.push(b.name);
+    }
 
-    requireValue(
-      Number.isInteger(b.capacity) &&
-      b.capacity >= 1 &&
-      b.capacity <= 100_000 &&
-      typeof b.restricted === 'boolean',
-      'Supply a positive capacity and a restriction setting.'
-    );
+    if (b.capacity !== undefined) {
+      updates.push('capacity = ?');
+      values.push(b.capacity);
+    }
+
+    if (b.restricted !== undefined) {
+      updates.push('restricted = ?');
+      values.push(Number(b.restricted));
+    }
+
+    if (b.x !== undefined) {
+      updates.push('x = ?');
+      values.push(b.x);
+    }
+
+    if (b.y !== undefined) {
+      updates.push('y = ?');
+      values.push(b.y);
+    }
+
+    if (b.width !== undefined) {
+      updates.push('width = ?');
+      values.push(b.width);
+    }
+
+    if (b.height !== undefined) {
+      updates.push('height = ?');
+      values.push(b.height);
+    }
+
+    if (updates.length === 0) {
+      throw new HttpError(400, 'No fields provided to update.');
+    }
+
+    values.push(room.id);
 
     db.prepare(`
       UPDATE rooms
-      SET name = ?,
-          capacity = ?,
-          restricted = ?,
-          x = ?,
-          y = ?,
-          width = ?,
-          height = ?
+      SET ${updates.join(', ')}
       WHERE id = ?
-    `).run(
-      name,
-      b.capacity,
-      Number(b.restricted),
-      g.x,
-      g.y,
-      g.width,
-      g.height,
-      room.id
-    );
+    `).run(...values);
 
     return res.status(200).json({ saved: true });
   } catch (error) {

@@ -92,6 +92,9 @@ export type Heatmap = z.infer<typeof HeatmapSchema>;
 
 
 export const LatestReadingSchema = ReadingSchema.extend({
+  // HTTP snapshots decode the stored JSON. Coordinate element semantics remain
+  // an adapter concern; this schema does not invent a spatial representation.
+  positions: z.array(z.unknown()),
   age_seconds: z.number().int().nonnegative(),
   stale: z.boolean(),
 });

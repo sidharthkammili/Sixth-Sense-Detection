@@ -49,6 +49,7 @@ export const ClusterPostRequestSchema = z.object({
 export const ClusterSchema = z.object({
   id: z.string(),
   cluster_identifier: z.string(),
+  room_id: z.string(),
   enabled: z.boolean(),
   sensors: z.array(SensorSchema),
 })

@@ -13,22 +13,25 @@ import { userInfo } from 'node:os';
 import type { Response, Request, NextFunction } from 'express';
 import {DashboardResponse} from '@ssd/contracts';
 import { HttpError } from '../../types/errors/http-error.js';
+import { buildingFor, requireRole } from '../services/buildingFor.js';
+
+
 
 const router = Router();
 
 // imported Building from @ssd/contracts
-function buildingFor(id: string, user: User, db: DatabaseSync): Building {
-    const row = db.prepare(`
-      SELECT b.id, b.name, b.plan_type
-      FROM buildings AS b
-      JOIN user_buildings AS ub
-        ON ub.building_id = b.id
-      WHERE ub.user_id = ?  AND ub.building_id = ?
-      `).get(user.id, id) as unknown as Building | undefined;
+// function buildingFor(id: string, user: User, db: DatabaseSync): Building {
+//     const row = db.prepare(`
+//       SELECT b.id, b.name, b.plan_type
+//       FROM buildings AS b
+//       JOIN user_buildings AS ub
+//         ON ub.building_id = b.id
+//       WHERE ub.user_id = ?  AND ub.building_id = ?
+//       `).get(user.id, id) as unknown as Building | undefined;
 
-    requireValue(row, 'Building not found.', 404);
-    return row;
-}
+//     requireValue(row, 'Building not found.', 404);
+//     return row;
+// }
 
 interface heatmapRow {
     occupied_seconds: number,
@@ -61,9 +64,10 @@ router.get('/dashboard', (req : Request, res : Response<DashboardResponse>) => {
     // Validate source query parameter
     requireValue(req.query.source && typeof req.query.source === 'string', 'Missing source query parameter.');
 
+    // TODO now we need to use building.role to determine if the user has permission to view the dashboard for this building. If not, return a 403 error.
+    const building = buildingFor(db, req.query.building_id, req.user.id);
+    requireRole(building.role, ['owner', 'admin']);
 
-    const building = buildingFor(req.query.building_id, req.user, db)
-    
     const parsedSource = DataSourceSchema.safeParse(req.query.source);
 
     if (!parsedSource.success) {
@@ -95,8 +99,6 @@ router.get('/dashboard', (req : Request, res : Response<DashboardResponse>) => {
             ? ReadingRowSchema.parse(row)
             : undefined;
 
-        requireValue(latest, 'Latest reading not found.', 404);
-
         const heat = db.prepare(`
             SELECT 
             COALESCE(SUM(CASE WHEN present THEN duration_seconds ELSE 0 END),0) AS occupied_seconds, 
@@ -113,15 +115,11 @@ router.get('/dashboard', (req : Request, res : Response<DashboardResponse>) => {
         const age = latest ? Math.max(0, Math.floor((Date.now() - Date.parse(latest.captured_at)) / 1000)) : null;
 
 
-        //! Does age have to be checked for null, it seems it can't be null based on the return below
-        requireValue(age !== null, 'Heatmap data not found.', 404);
-
-
-        return { ...room, restricted: Boolean(room.restricted), latest: latest ? { ...latest, present: Boolean(latest.present), positions: JSON.parse(latest.positions), age_seconds: age, stale: age > 60 } : null, heatmap: { occupied_minutes: heat.occupied_seconds / 60, observed_minutes: heat.observed_seconds / 60, occupied_fraction: heat.observed_seconds ? heat.occupied_seconds / heat.observed_seconds : null, entry_events: heat.entries } };
+        return { ...room, restricted: Boolean(room.restricted), latest: latest && age !== null ? { ...latest, present: Boolean(latest.present), positions: JSON.parse(latest.positions), age_seconds: age, stale: age > 60 } : null, heatmap: { occupied_minutes: heat.occupied_seconds / 60, observed_minutes: heat.observed_seconds / 60, occupied_fraction: heat.observed_seconds ? heat.occupied_seconds / heat.observed_seconds : null, entry_events: heat.entries } };
     })
     
 
-    const selected = req.query.room_id || rooms[0]?.id;
+    const selected = req.query.room_id || rooms[0]?.id || null;
     if (selected) {
         requireValue(rooms.some(r => r.id === selected), 'Room not found.', 404)
     };
@@ -166,17 +164,21 @@ router.get('/floor-plan', (req : Request, res : Response<Buffer> ) => {
   requireValue(req.query.building_id && typeof req.query.building_id === 'string', 'Missing building_id query parameter.');
   // Validate user authentication
   requireValue(req.user, 'User not authenticated.', 401);
+
+   // TODO now we need to use building.role to determine if the user has permission to view the dashboard for this building. If not, return a 403 error.
   const building = buildingFor(
+    db,
     req.query.building_id,
-    req.user,
-    db
+    req.user.id
   );
+
+  requireRole(building.role, ['owner', 'admin']);
 
   const file = db.prepare(
     'SELECT plan, plan_type FROM buildings WHERE id = ?'
   ).get(building.id) as unknown as floorPlanRow | undefined;
 
-  requireValue(file, 'No floor plan uploaded.', 404);
+  requireValue(file?.plan != null && file.plan_type != null, 'No floor plan uploaded.', 404);
 
   // requireValue(file?.plan_type, 'No floor plan type found.', 404);
   const parsedFile = FloorPlanResponseSchema.parse(file);
@@ -197,7 +199,11 @@ router.post('/floor-plan', (req : Request<FloorPlanUpload>, res : Response<Floor
   // Validate user authentication
   requireValue(req.user, 'You must be logged in to upload a floor plan.', 401);
   
-  const building = buildingFor(b.building_id, req.user, db);
+
+   // TODO now we need to use building.role to determine if the user has permission to view the dashboard for this building. If not, return a 403 error.
+  const building = buildingFor(db, b.building_id, req.user.id);
+
+  requireRole(building.role, ['owner', 'admin']);
 
   requireValue(
     typeof b.data === 'string' &&

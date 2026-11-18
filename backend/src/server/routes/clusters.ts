@@ -167,7 +167,7 @@ function getClusterDetails(db: DatabaseSync, clusterId: string) {
     }
 
     const sensors = db.prepare(`
-        SELECT id, type, x, y, z, pitch, rotation
+        SELECT id, cluster_id, type, x, y, z, pitch, rotation
         FROM sensors
         WHERE cluster_id = ?
         AND enabled = 1
@@ -377,6 +377,7 @@ router.get('/clusters', authenticate, (req: Request, res: Response<ClustersGetRe
         sensors: db.prepare(`
             SELECT
             id,
+            cluster_id,
             type,
             name,
             x,
