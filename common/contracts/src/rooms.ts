@@ -1,39 +1,38 @@
 import { z } from "zod"
+import { SensorSchema } from "./clusters.js";
 
 export const RoomSchema = z.object({
-    room_id: z.number(),
-    building_id: z.number(),
-    name: z.string(),
-    x: z.number(),
-    y: z.number(),
-    z: z.number(),
-    width: z.number(),
-    height: z.number(),
-    capacity: z.number(),
+    id: z.string(),
+    name: z.string().trim().min(1).max(100),
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    width: z.number().min(0.05).max(1),
+    height: z.number().min(0.05).max(1),
+    capacity: z.number().int().min(1).max(100_000),
     restricted: z.boolean()
 })
 
 export type Room = z.infer<typeof RoomSchema>;
 
-export const FloorPlanPostRequestSchema = RoomSchema.omit({room_id: true});
+export const RoomGeometrySchema = RoomSchema.pick({ x: true, y: true, width: true, height: true })
+    .refine(room => room.x + room.width <= 1.000001 && room.y + room.height <= 1.000001,
+        'The complete room must fit within the floor plan.');
 
-export type FloorPlanPostRequest = z.infer<typeof FloorPlanPostRequestSchema>;
+export const RoomPostRequestSchema = RoomSchema.extend({building_id: z.uuid()}).omit({id: true})
+    .refine(room => RoomGeometrySchema.safeParse(room).success, 'The room must fit within the floor plan.');
 
-export const FloorPlanPatchRequestSchema = RoomSchema.omit({room_id: true}).partial();
+export type RoomPostRequest = z.infer<typeof RoomPostRequestSchema>;
 
-export type FloorPlanPatchRequest = z.infer<typeof FloorPlanPatchRequestSchema>;
+export const RoomPatchRequestSchema = RoomSchema.omit({id: true}).partial();
 
-// TODO router.get('/floor-plan', (req, res)
-// response
-export const FloorPlanGetResponseSchema = z.object({
-    // TODO fill in response body for this endpoint
-});
+export type RoomPatchRequest = z.infer<typeof RoomPatchRequestSchema>;
 
-export type FloorPlanGetResponse = z.infer<typeof FloorPlanGetResponseSchema>;
+const RoomWithSensorsSchema = RoomSchema.extend({ building_id: z.uuid(), sensors: z.array(SensorSchema) });
 
-// response
-export const FloorPlanPostResponseSchema = z.object({
-    // TODO fill in response body for this endpoint
-});
+export const RoomResponseSchema = z.object({ rooms: z.array(RoomWithSensorsSchema) });
 
-export type FloorPlanPostResponse = z.infer<typeof FloorPlanPostResponseSchema>;
+export type RoomGetResponse = z.infer<typeof RoomResponseSchema>;
+
+export const RoomPostResponseSchema = z.object({ room: RoomWithSensorsSchema });
+
+export type RoomPostResponse = z.infer<typeof RoomPostResponseSchema>;

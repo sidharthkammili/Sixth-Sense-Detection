@@ -7,20 +7,20 @@ import { existsSync } from 'node:fs';
 import { openStore } from './store.js';
 import { HttpError } from '../types/errors/http-error.js';
 
-import sessionRouter from './routes/session.mjs';
+import sessionRouter from './routes/session.js';
 import telemetryRouter from './routes/telemetry.mjs';
-import buildingsRouter from './routes/buildings.mjs';
-import roomsRouter from './routes/rooms.mjs';
-import sensorsRouter from './routes/sensors.mjs';
-import dashboardRouter from './routes/dashboard.mjs';
+import buildingsRouter from './routes/buildings.js';
+import roomsRouter from './routes/rooms.js';
+import sensorsRouter from './routes/sensors.js';
+import dashboardRouter from './routes/dashboard.js';
 import alertsRouter from './routes/alerts.js';
 import demoRouter from './routes/demo.mjs';
 import clusterRouter from './routes/clusters.js';
 
 import { authenticate } from './middleware/auth.js';
-import { errorHandler } from './middleware/error-handler.mjs';
+import { errorHandler } from './middleware/error-handler.js';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 export function createApplication({
   dataDir = resolve(root, process.env.SSD_DATA_DIR || 'data'),
@@ -97,7 +97,7 @@ export function createApplication({
   app.use('/api', clusterRouter);
 
   // Serve static client
-  app.use(express.static(resolve(root, 'frontend/public'), {
+  app.use(express.static(resolve(root, 'frontend/src/public'), {
     index: 'index.html',
     dotfiles: 'ignore',
     fallthrough: true,
@@ -108,6 +108,7 @@ export function createApplication({
 
   // Unknown requests and errors must be handled last.
   app.use((req, res, next) => {
+    console.log("Endpoint not found for " + req.path);
     next(new HttpError(404, 'Endpoint not found.'));
   });
 

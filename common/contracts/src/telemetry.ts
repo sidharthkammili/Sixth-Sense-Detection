@@ -39,3 +39,7 @@ export type CreateSensorReading =
     awake: z.number(),
     payload: z.string()
   })
+
+  export const DataSourceSchema = z.enum(['physical', 'isaacsim', 'demo'])
+
+  // export type DataSource = z.infer<typeof DataSourceSchema>;

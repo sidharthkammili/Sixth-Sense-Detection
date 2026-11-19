@@ -8,7 +8,11 @@ export const UserSchema = z.object({
         email: z.string(),
 });
 
-export type User = z.infer<typeof UserSchema> 
+export type User = z.infer<typeof UserSchema>
+
+export const PasswordSchema = z.string().min(12).max(256);
+
+export type Password = z.infer<typeof PasswordSchema>;
 
 //* router.get('/session', optionalAuthenticate, (req, res)
 export const SessionResponseSchema = z.object({
@@ -16,8 +20,8 @@ export const SessionResponseSchema = z.object({
     csrf: z.string().nullable(),
     setup_required: z.boolean(),
     demo_enabled: z.boolean(),
-    expires_at: z.iso.datetime(),
-    token: z.base64() // token is 32-bit base64 encoded string
+    // expires_at: z.iso.datetime(),
+    // token: z.base64() // token is 32-bit base64 encoded string
 });
 
 export type SessionResponse = z.infer<typeof SessionResponseSchema>;
@@ -27,7 +31,7 @@ export type SessionResponse = z.infer<typeof SessionResponseSchema>;
 //* router.post('/setup', (req, res, next)
 // Request
 export const SetupPostRequestSchema = z.object({
-    password: z.string(), // length requirements handled in endpoint
+    password: PasswordSchema,
     email: z.string(), // validation in endpoint
     name: z.string(),
     building_name: z.string().optional(),

@@ -1,42 +1,51 @@
-import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createApplication } from '../../server/app.mjs';
+import { basename, join, resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { createApplication } from '../../server/app.js';
 
-const httpFetch = globalThis.fetch;
-
-export async function workspace() {
-  const directory = mkdtempSync(join(tmpdir(), 'ssd-cluster-'));
-  let application, server, base;
+export async function workspace(t, options = {}) {
+  const temporaryRoot = resolve(tmpdir());
+  const directory = mkdtempSync(join(temporaryRoot, 'ssd-regression-'));
+  const { prepareStore, ...applicationOptions } = options;
+  prepareStore?.(directory);
+  const application = createApplication({ dataDir: directory, demoEnabled: false, secureCookies: false, ...applicationOptions });
+  const server = application.app.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); });
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    application.db.close();
+    const target = resolve(directory);
+    if (target.startsWith(temporaryRoot + '/') || target.startsWith(temporaryRoot + '\\')) {
+      if (basename(target).startsWith('ssd-regression-')) rmSync(target, { recursive: true, force: true });
+    }
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
   const auth = {};
-  async function start() {
-    application = createApplication({ dataDir: directory, demoEnabled: false, secureCookies: false });
-    server = createServer(application.app);
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    base = `http://127.0.0.1:${server.address().port}`;
-  }
-  const request = async (path, method = 'GET', body, credentials = auth, extraHeaders = {}) => {
-    const response = await httpFetch(base + path, { method, headers: {
-      'Content-Type': 'application/json', ...(credentials.cookie ? { Cookie: credentials.cookie } : {}),
-      ...(credentials.csrf ? { 'X-CSRF-Token': credentials.csrf } : {}), ...extraHeaders,
+  const request = async (path, method = 'GET', body, credentials = auth, headers = {}) => {
+    const response = await fetch(base + path, { method, headers: {
+      'Content-Type': 'application/json',
+      ...(credentials.cookie ? { Cookie: credentials.cookie } : {}),
+      ...(credentials.csrf ? { 'X-CSRF-Token': credentials.csrf } : {}), ...headers,
     }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    const data = response.headers.get('content-type')?.includes('json') ? await response.json() : Buffer.from(await response.arrayBuffer());
-    return { status: response.status, data, cookie: response.headers.get('set-cookie')?.split(';')[0], headers: response.headers };
+    return { status: response.status, headers: response.headers,
+      body: response.headers.get('content-type')?.includes('json')
+        ? await response.json() : Buffer.from(await response.arrayBuffer()) };
   };
-  await start();
-  const setup = await request('/api/setup', 'POST', { name: 'Cluster tester', email: 'cluster@example.com', password: 'cluster-test-password', building_name: 'Cluster building' });
-  assert.equal(setup.status, 201, JSON.stringify(setup.data));
-  Object.assign(auth, { cookie: setup.cookie, csrf: setup.data.csrf });
-  const building = (await request('/api/buildings')).data.buildings[0];
-  const room = async (name = 'Cluster room') => {
-    const result = await request('/api/rooms', 'POST', { building_id: building.id, name, capacity: 10, restricted: false, x: 0.1, y: 0.1, width: 0.5, height: 0.5 });
-    assert.equal(result.status, 201); return result.data.room;
+  const account = { name: 'Regression owner', email: 'owner@example.com', password: randomBytes(24).toString('base64url') };
+  const setup = await request('/api/setup', 'POST', account);
+  if (setup.status !== 201) throw new Error(`Isolated setup failed with HTTP ${setup.status}.`);
+  Object.assign(auth, { cookie: setup.headers.get('set-cookie')?.split(';')[0], csrf: setup.body.csrf });
+  const buildings = await request('/api/buildings');
+  const room = async (overrides = {}) => {
+    const result = await request('/api/rooms', 'POST', { building_id: buildings.body.buildings[0].id,
+      name: 'Regression room', capacity: 10, restricted: false, x: 0.1, y: 0.1, width: 0.4, height: 0.4, ...overrides });
+    if (result.status !== 201) throw new Error(`Room fixture failed with HTTP ${result.status}.`);
+    return result.body.room;
   };
-  return { request, auth, directory, building, room, get db() { return application.db; },
-    async restart() { await new Promise(resolve => server.close(resolve)); application.db.close(); await start(); },
-    async close() { await new Promise(resolve => server.close(resolve)); application.db.close(); rmSync(directory, { recursive: true, force: true }); },
-  };
+  return { ...application, directory, base, auth, account, setup, request, room, building: buildings.body.buildings[0] };
 }
-export const pose = (type = 'thermal', rotation = 0) => ({ type, x: 0.4, y: 0.6, rotation });
+
+// Explicit test poses; these values are never production defaults or sensor measurements.
+export const pose = (type = 'thermal', rotation = 90) => ({ type, x: 0.4, y: 0.2, z: 0.3, pitch: 10, rotation });

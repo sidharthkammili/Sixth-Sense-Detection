@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const SensorSchema = z.object({
   id: z.uuid(),
+  cluster_id: z.uuid(),
   type: z.enum(['mmwave', 'husky', 'thermal']),
   x: z.number().min(0).max(1),
   y: z.number().min(0).max(1),
@@ -12,7 +13,7 @@ export const SensorSchema = z.object({
 
 export type Sensor = z.infer<typeof SensorSchema>;
 
-export const ClusterSensorConfigSchema = SensorSchema.omit({id: true})
+export const ClusterSensorConfigSchema = SensorSchema.omit({id: true, cluster_id: true});
 
 export type ClusterSensorConfig = z.infer<typeof ClusterSensorConfigSchema>;
 
@@ -48,6 +49,7 @@ export const ClusterPostRequestSchema = z.object({
 export const ClusterSchema = z.object({
   id: z.string(),
   cluster_identifier: z.string(),
+  room_id: z.string(),
   enabled: z.boolean(),
   sensors: z.array(SensorSchema),
 })
@@ -72,11 +74,18 @@ export const ClusterPostResponseSchema = ClusterResponseSchema.extend({
 
 export type ClustersPostResponse = z.infer<typeof ClusterPostResponseSchema>;
 
+export const ClusterParamsSchema = z.object({
+    id: z.string()
+});
+
+export type ClusterParams = z.infer<typeof ClusterParamsSchema>;
 
 //* router.patch('/clusters/:id', authenticate, (req, res, next)
 //request
 export const ClusterPatchRequestSchema = z.object({
   room_id: z.string().optional(),
+  // If sensors are provided, omitted sensors will be removed
+  // Empty Sensor roster accepted, will remove all sensors from a cluster, omitting the sensors field entirely will leave them unchanged
   sensors: z.array(SensorRequestSchema).optional(),
 });
 

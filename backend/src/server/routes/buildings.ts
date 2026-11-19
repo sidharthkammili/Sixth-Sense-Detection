@@ -1,9 +1,12 @@
-import { Router } from 'express';
+import { BuildingResponse } from '@ssd/contracts';
+import { Router, Response, Request } from 'express';
+import { requireValue } from '../services/requireValue.js';
 
 const router = Router();
 
-router.get('/buildings', (req, res) => {
+router.get('/buildings', (req, res: Response<BuildingResponse>) => {
     const db = req.app.locals.db;
+    requireValue(req.user, "Not authenticated", 401);
     const buildings = db.prepare(`
         SELECT b.id, b.name, b.plan_type
         FROM buildings AS b

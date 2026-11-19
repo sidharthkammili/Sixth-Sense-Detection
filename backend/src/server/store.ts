@@ -2,9 +2,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
-import type { User, SensorReading } from '@ssd/contracts';
+import type { User, SensorReading, Password } from '@ssd/contracts';
 import { type UUID } from 'node:crypto';
 import { type SeedData } from '../types/demo.js';
+import { HttpError } from '../types/errors/http-error.js';
 
 export const now = () => new Date().toISOString();
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -65,7 +66,6 @@ export function openStore(directory: string) {
       restricted INTEGER NOT NULL DEFAULT 0,
       x REAL NOT NULL,
       y REAL NOT NULL,
-      z REAL NOT NULL,
       width REAL NOT NULL,
       height REAL NOT NULL
     );
@@ -81,7 +81,7 @@ export function openStore(directory: string) {
     CREATE TABLE IF NOT EXISTS sensors (
       id TEXT PRIMARY KEY,
       cluster_id TEXT NOT NULL REFERENCES clusters(id),
-      name TEXT NOT NULL,
+      name TEXT,
       type TEXT NOT NULL,
       x REAL NOT NULL,
       y REAL NOT NULL,
@@ -164,21 +164,10 @@ export function openStore(directory: string) {
   return db;
 }
 
-export function createUser(db: DatabaseSync, name: string, email: string, password: string) {
-  if (typeof password !== 'string' ||
-      password.length < 12 ||
-      password.length > 256) {
-    throw new Error(
-      'Use a password between 12 and 256 characters.'
-    );
-  }
-
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email ?? '')) {
-    throw new Error('Enter a valid email address.');
-  }
+export function createUser(db: DatabaseSync, name: string, email: string, password: Password) {
 
   if (typeof name !== 'string' || !name.trim()) {
-    throw new Error('Enter a name.');
+    throw new HttpError(403, 'Enter a name.');
   }
 
   email = email.trim().toLowerCase();
@@ -186,7 +175,7 @@ export function createUser(db: DatabaseSync, name: string, email: string, passwo
 
   if (db.prepare('SELECT id FROM users WHERE email = ?')
       .get(email)) {
-    throw new Error('An account with that email already exists.');
+    throw new HttpError(402, 'An account with that email already exists.');
   }
 
   const userId = randomUUID();
@@ -202,12 +191,12 @@ export function createUser(db: DatabaseSync, name: string, email: string, passwo
 
 export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
   const definitions: SeedData[] = [
-    ['Open workspace', 24, 0, 0.035, 0.07, 0.445, 0.47, 8],
-    ['Meeting room', 10, 0, 0.51, 0.07, 0.265, 0.30, 4],
-    ['Server room', 4, 1, 0.805, 0.07, 0.16, 0.30, 0],
-    ['Study room', 8, 0, 0.51, 0.425, 0.265, 0.50, 3],
-    ['Lobby', 16, 0, 0.035, 0.615, 0.445, 0.31, 2],
-    ['Storage', 4, 1, 0.805, 0.425, 0.16, 0.50, 0],
+    ['Open workspace', 24, 0, 0.035, 0.07, 0.445, 0.47, 0, 180, 8],
+    ['Meeting room', 10, 0, 0.51, 0.07, 0.265, 0.30,0, 180, 4,],
+    ['Server room', 4, 1, 0.805, 0.07, 0.16, 0.30, 0, 180, 0],
+    ['Study room', 8, 0, 0.51, 0.425, 0.265, 0.50, 0, 180, 3],
+    ['Lobby', 16, 0, 0.035, 0.615, 0.445, 0.31, 0, 180, 2],
+    ['Storage', 4, 1, 0.805, 0.425, 0.16, 0.50, 0, 180, 0],
   ];
 
   const instant = Date.now();
@@ -249,8 +238,10 @@ export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
       type,
       x,
       y,
+      z,
+      pitch,
       rotation
-    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   for (const [
@@ -295,6 +286,8 @@ export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
       'fused',
       0.5,
       0.15,
+      0,
+      180,
       0
     );
 
@@ -372,7 +365,7 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
   `).get(r.room_id);
 
   if (!room) {
-    throw new Error('Room not found.');
+    throw new HttpError(404, 'Room not found.');
   }
 
   // If supplied, ensure the cluster belongs to this room.
@@ -385,7 +378,8 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
     `).get(r.cluster_id, r.room_id);
 
     if (!cluster) {
-      throw new Error(
+      throw new HttpError(
+        404,
         'Cluster not found in the specified room.'
       );
     }
@@ -404,7 +398,8 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
     `).get(r.sensor_id, r.room_id);
 
     if (!sensor) {
-      throw new Error(
+      throw new HttpError(
+        404,
         'Sensor not found in the specified room.'
       );
     }
@@ -513,7 +508,7 @@ export function createInitialSetup(
   name: string,
   db: DatabaseSync,
   email: string,
-  password: string,
+  password: Password,
   buildingName: string,
   demo: boolean
 ) {
@@ -529,16 +524,17 @@ export function createInitialSetup(
     `).get();
 
     if (existingUser) {
-      throw new Error(
+      throw new HttpError(
+        402,
         'Initial setup is already complete.'
       );
     }
 
     // Create the initial user.
     const { userId } = createUser(db,
+      name,
       email,
-      password,
-      name
+      password
     );
 
     // Create the initial building.
