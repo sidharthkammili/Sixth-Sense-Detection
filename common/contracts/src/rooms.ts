@@ -7,6 +7,7 @@ export const RoomSchema = z.object({
     x: z.number(),
     y: z.number(),
     width: z.number(),
+    length: z.number(),
     height: z.number(),
     capacity: z.number().int().min(1).max(100_000),
     restricted: z.boolean()

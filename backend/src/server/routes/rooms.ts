@@ -50,6 +50,7 @@ interface RoomGeometry {
   x: number,
   y: number,
   width: number,
+  length: number,
   height: number,
 }
 
@@ -143,7 +144,7 @@ router.post('/rooms', (req, res, next) => {
       req.user.id
     );
 
-    const geometry = {x: b.x, y: b.y, width: b.width, height: b.height};
+    const geometry = {x: b.x, y: b.y, width: b.width, length: b.length, height: b.height};
 
     requireValue(checkRoomFitsFloorplan(db, geometry), "Room must fit within floorplan", 409);
 
@@ -156,7 +157,7 @@ router.post('/rooms', (req, res, next) => {
     db.prepare(`
       INSERT INTO rooms (
         id, building_id, name, capacity, restricted,
-        x, y, width, height
+        x, y, width, length, height
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
@@ -167,6 +168,7 @@ router.post('/rooms', (req, res, next) => {
       b.x,
       b.y,
       b.width,
+      b.length,
       b.height
     );
 
@@ -239,6 +241,11 @@ router.patch('/rooms/:id', (req, res, next) => {
     if (b.width !== undefined) {
       updates.push('width = ?');
       values.push(b.width);
+    }
+
+    if (b.length !== undefined) {
+      updates.push('length = ?');
+      values.push(b.length);
     }
 
     if (b.height !== undefined) {
