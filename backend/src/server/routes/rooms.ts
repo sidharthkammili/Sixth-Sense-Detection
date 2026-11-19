@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
-import { text, geometry } from '../services/requireValue.mjs';
 
 const router = Router();
 
@@ -14,6 +13,7 @@ import { userInfo } from 'node:os';
 import { buildingFor, requireRole } from '../services/buildingFor.js';
 import { HttpError } from '../../types/errors/http-error.js';
 import { parse } from 'node:path';
+import { geometry } from '../services/requireValue.mjs';
 
 
 // Room is defined as having all values from the room table
@@ -46,10 +46,12 @@ interface SensorRow {
     pitch: number,
 }
 
-
-
-
-
+interface RoomGeometry {
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+}
 
 function roomFor(db: DatabaseSync, roomId: string, userId: string) {
   const row = db.prepare(`
@@ -68,6 +70,16 @@ function roomFor(db: DatabaseSync, roomId: string, userId: string) {
 
   requireValue(row, 'Room not found.', 404);
   return row;
+}
+
+function checkRoomFitsFloorplan(db: DatabaseSync, geometry: RoomGeometry) {
+  //TODO: implement function to check that room fits within dimensions of building,
+  return true;
+}
+
+function checkRoomGeometryConflict(db: DatabaseSync, geometry: RoomGeometry) {
+  //TODO: optionally implement checking overlapping rooms
+  return true;
 }
 
 router.get('/rooms', (req, res) => {
@@ -130,6 +142,12 @@ router.post('/rooms', (req, res, next) => {
       b.building_id,
       req.user.id
     );
+
+    const geometry = {x: b.x, y: b.y, width: b.width, height: b.height};
+
+    requireValue(checkRoomFitsFloorplan(db, geometry), "Room must fit within floorplan", 409);
+
+    requireValue(checkRoomGeometryConflict(db, geometry), "Room dimensions conflict with existing room", 409);
     
     requireRole(building.role, ['owner', 'admin']);
 

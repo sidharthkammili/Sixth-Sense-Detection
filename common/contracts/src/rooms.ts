@@ -4,10 +4,10 @@ import { SensorSchema } from "./clusters.js";
 export const RoomSchema = z.object({
     id: z.string(),
     name: z.string().trim().min(1).max(100),
-    x: z.number().min(0).max(1),
-    y: z.number().min(0).max(1),
-    width: z.number().min(0.05).max(1),
-    height: z.number().min(0.05).max(1),
+    x: z.number(),
+    y: z.number(),
+    width: z.number(),
+    height: z.number(),
     capacity: z.number().int().min(1).max(100_000),
     restricted: z.boolean()
 })

@@ -51,6 +51,7 @@ export function openStore(directory: string) {
     );
 
     -- Physical building hierarchy
+    -- TODO: Add dimension fields
     CREATE TABLE IF NOT EXISTS buildings (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -540,6 +541,7 @@ export function createInitialSetup(
     // Create the initial building.
     const buildingId = randomUUID();
 
+    //TODO: Add dimenions to initial building
     db.prepare(`
       INSERT INTO buildings (
         id,

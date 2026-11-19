@@ -7,6 +7,8 @@ const router = Router();
 router.get('/buildings', (req, res: Response<BuildingResponse>) => {
     const db = req.app.locals.db;
     requireValue(req.user, "Not authenticated", 401);
+
+    //TODO: Return building dimensions from database
     const buildings = db.prepare(`
         SELECT b.id, b.name, b.plan_type
         FROM buildings AS b
@@ -17,5 +19,7 @@ router.get('/buildings', (req, res: Response<BuildingResponse>) => {
 
     return res.status(200).json( { buildings: buildings});
 })
+
+//TODO Add POST buildings endpoint allowig for updating building name and dimensions
 
 export default router
