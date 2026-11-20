@@ -30,16 +30,16 @@ export class ApiError extends Error {
 function validate<T>(schema: Schema<T>, value: unknown, responsePath?: string): T {
   const result = schema.safeParse(value);
   if (result.success) return result.data;
-  if (responsePath) {
-    const field = result.error.issues[0]?.path.map(String).join('.');
-    throw new Error(`The server response for ${responsePath} has an unexpected format${field ? ` (${field})` : ''}.`);
-  }
   const issue = result.error.issues[0];
-  const field = issue?.path.map(String).join('.');
-  throw new Error(issue ? `${field ? `${field}: ` : ''}${issue.message}` : 'Check the form values and try again.');
+  const fieldPath = issue?.path.map(String).join('.');
+  if (responsePath) {
+    throw new Error(`The server response for ${responsePath} has an unexpected format${fieldPath ? ` (${fieldPath})` : ''}.`);
+  }
+  if (!issue) throw new Error('Check the form values and try again.');
+  throw new Error(fieldPath ? `${fieldPath}: ${issue.message}` : issue.message);
 }
 
-function query(path: string, params: Record<string, string | undefined>) {
+function withQueryParams(path: string, params: Record<string, string | undefined>) {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined) search.set(key, value);
@@ -55,7 +55,7 @@ async function errorMessage(response: Response) {
   return `The request failed (HTTP ${response.status}). Try again.`;
 }
 
-export function createApi(csrf: string | null = null, onExpired?: () => void) {
+export function createApi(csrf: string | null = null, onSessionExpired?: () => void) {
   async function request(path: string, init: RequestInit = {}) {
     const headers = new Headers(init.headers);
     if (init.body !== undefined) headers.set('Content-Type', 'application/json');
@@ -69,7 +69,7 @@ export function createApi(csrf: string | null = null, onExpired?: () => void) {
       throw new Error('Could not reach the server. Check that the backend is running and try again.');
     }
     if (!response.ok) {
-      if (response.status === 401 && csrf) onExpired?.();
+      if (response.status === 401 && csrf) onSessionExpired?.();
       throw new ApiError(response.status, await errorMessage(response));
     }
     return response;
@@ -85,7 +85,7 @@ export function createApi(csrf: string | null = null, onExpired?: () => void) {
     return json(path, output, { method, body: JSON.stringify(validate(input, body)) });
   }
 
-  const buildingQuery = (path: string, id: string) => query(path, validate(FloorPlanQuerySchema, { building_id: id }));
+  const buildingQuery = (path: string, id: string) => withQueryParams(path, validate(FloorPlanQuerySchema, { building_id: id }));
 
   return {
     session: (signal?: AbortSignal) => json('/session', SessionResponseSchema, { signal }),
@@ -100,7 +100,7 @@ export function createApi(csrf: string | null = null, onExpired?: () => void) {
     clusters: (buildingId: string, signal: AbortSignal) => json(buildingQuery('/clusters', buildingId), ClusterGetResponseSchema, { signal }),
     createCluster: (body: ClusterPostRequest) => send('/clusters', 'POST', ClusterPostRequestSchema, ClusterPostResponseSchema, body),
     saveCluster: (id: string, body: ClustersPatchRequest) => send(`/clusters/${encodeURIComponent(id)}`, 'PATCH', ClusterPatchRequestSchema, ClusterPatchResponseSchema, body),
-    dashboard: (params: DashboardQuery, signal: AbortSignal) => json(query('/dashboard', validate(DashboardQuerySchema, params)), DashboardResponseSchema, { signal }),
+    dashboard: (params: DashboardQuery, signal: AbortSignal) => json(withQueryParams('/dashboard', validate(DashboardQuerySchema, params)), DashboardResponseSchema, { signal }),
     acknowledge: (id: string) => send(`/alerts/${encodeURIComponent(id)}`, 'PATCH', AlertsPatchRequestSchema, AlertsPatchResponseSchema, {}),
     async floorPlan(buildingId: string, signal: AbortSignal) {
       const response = await request(buildingQuery('/floor-plan', buildingId), { signal });

@@ -1,17 +1,18 @@
 import { useEffect, useReducer, useState } from 'react';
 
-type Result<T> = { data?: T; error?: string };
+type RequestResult<T> = { data?: T; error?: string };
 
-export function useRemote<T>(load: (signal: AbortSignal) => Promise<T>, pollMs?: number) {
-  const [result, setResult] = useState<{ load: typeof load; value: Result<T> }>();
-  const [revision, reload] = useReducer((value: number) => value + 1, 0);
+export function useRemote<T>(load: (signal: AbortSignal) => Promise<T>, pollIntervalMs?: number) {
+  const [result, setResult] = useState<{ load: typeof load; value: RequestResult<T> }>();
+  const [reloadVersion, reload] = useReducer((value: number) => value + 1, 0);
 
   useEffect(() => {
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
     async function refresh() {
       try {
         const data = await load(controller.signal);
+        // A reload or a new query may supersede this request before it settles.
         if (!controller.signal.aborted) setResult({ load, value: { data } });
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -21,16 +22,18 @@ export function useRemote<T>(load: (signal: AbortSignal) => Promise<T>, pollMs?:
           } }));
         }
       } finally {
-        if (!controller.signal.aborted && pollMs) timer = setTimeout(refresh, pollMs);
+        // Schedule after the request settles so slow polls do not overlap.
+        if (!controller.signal.aborted && pollIntervalMs) pollTimer = setTimeout(refresh, pollIntervalMs);
       }
     }
     void refresh();
     return () => {
       controller.abort();
-      clearTimeout(timer);
+      clearTimeout(pollTimer);
     };
-  }, [load, pollMs, revision]);
+  }, [load, pollIntervalMs, reloadVersion]);
 
-  return { data: result?.load === load ? result.value.data : undefined,
-    error: result?.load === load ? result.value.error : undefined, reload };
+  // A new query must not display the previous query's data while it loads.
+  const currentResult = result?.load === load ? result.value : undefined;
+  return { data: currentResult?.data, error: currentResult?.error, reload };
 }

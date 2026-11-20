@@ -1,5 +1,5 @@
 import { StrictMode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, Bell, Building2, ChartNoAxesCombined, LayoutDashboard, LogOut, Radar } from 'lucide-react';
 import type { Building, SessionResponse, SetupPostResponse } from '@ssd/contracts';
@@ -37,8 +37,8 @@ function Brand() {
   </div>;
 }
 
-function Credentials({ setup, expired, onSignIn }: {
-  setup: boolean; expired: boolean; onSignIn: (value: SetupPostResponse) => void;
+function AccountForm({ setup, expired, onAuthenticated }: {
+  setup: boolean; expired: boolean; onAuthenticated: (session: SetupPostResponse) => void;
 }) {
   const action = useAction();
 
@@ -48,9 +48,10 @@ function Credentials({ setup, expired, onSignIn }: {
     const email = String(fields.get('email') ?? '');
     const password = String(fields.get('password') ?? '');
     void action.run(async () => {
-      onSignIn(setup ? await publicApi.setup({
+      const session = setup ? await publicApi.setup({
         email, password, name: String(fields.get('name') ?? ''), building_name: String(fields.get('building') ?? ''),
-      }) : await publicApi.login({ email, password }));
+      }) : await publicApi.login({ email, password });
+      onAuthenticated(session);
     });
   }
 
@@ -81,10 +82,21 @@ function Workspace({ api, session, onSignOut }: { api: Api; session: SetupPostRe
   const page = useSyncExternalStore(subscribeToPage, currentPage);
   const buildings = useRemote(api.buildings);
   const [updatedBuilding, setUpdatedBuilding] = useState<Building>();
-  const exit = useAction();
-  const entries = buildings.data?.buildings;
-  const building = entries?.length === 1 ? updatedBuilding ?? entries[0] : undefined;
+  const signOut = useAction();
+  const assignedBuildings = buildings.data?.buildings;
+  const building = assignedBuildings?.length === 1 ? updatedBuilding ?? assignedBuildings[0] : undefined;
   const PageIcon = page.icon;
+
+  let pageContent: ReactNode;
+  if (building) {
+    if (page.id === 'spaces') {
+      pageContent = <Spaces building={building} api={api} onBuilding={setUpdatedBuilding} />;
+    } else if (page.id === 'clusters') {
+      pageContent = <Clusters building={building} api={api} />;
+    } else {
+      pageContent = <Monitoring building={building} api={api} page={page.id} />;
+    }
+  }
 
   return <div className="app-shell">
     <a className="skip-link" href="#main-content" onClick={event => {
@@ -99,8 +111,8 @@ function Workspace({ api, session, onSignOut }: { api: Api; session: SetupPostRe
       <div className="account">
         <div className="account-avatar" aria-hidden="true">{session.user.name.slice(0, 1).toUpperCase() || 'U'}</div>
         <div><strong>{session.user.name}</strong><span>{session.user.email}</span></div>
-        <button type="button" className="signout" aria-label="Sign out" title="Sign out" disabled={exit.busy}
-          onClick={() => void exit.run(async () => { await api.logout(); onSignOut(); })}><LogOut size={18} /></button>
+        <button type="button" className="signout" aria-label="Sign out" title="Sign out" disabled={signOut.busy}
+          onClick={() => void signOut.run(async () => { await api.logout(); onSignOut(); })}><LogOut size={18} /></button>
       </div>
     </aside>
     <main id="main-content" tabIndex={-1} className="main">
@@ -108,44 +120,41 @@ function Workspace({ api, session, onSignOut }: { api: Api; session: SetupPostRe
         <div className="page-icon"><PageIcon size={23} aria-hidden="true" /></div>
         <div><div className="building-name">{building?.name ?? 'Workspace'}</div><h1>{page.title}</h1><p>{page.subtitle}</p></div>
       </header>
-      <Feedback action={exit} />
+      <Feedback action={signOut} />
       {buildings.error && <Notice kind="error" retry={buildings.reload}>{buildings.error}</Notice>}
-      {!entries && !buildings.error && <Notice>Loading your building…</Notice>}
-      {entries?.length === 0 && <Notice kind="error">This account has no assigned building. Ask an administrator to assign one, then reload.</Notice>}
-      {entries && entries.length > 1 && <Notice kind="error">This account has {entries.length} assigned buildings. Ask an administrator to resolve the memberships so exactly one remains.</Notice>}
-      {building && (page.id === 'spaces'
-        ? <Spaces building={building} api={api} onBuilding={setUpdatedBuilding} />
-        : page.id === 'clusters'
-          ? <Clusters building={building} api={api} />
-          : <Monitoring building={building} api={api} page={page.id} />)}
+      {!assignedBuildings && !buildings.error && <Notice>Loading your building…</Notice>}
+      {assignedBuildings?.length === 0 && <Notice kind="error">This account has no assigned building. Ask an administrator to assign one, then reload.</Notice>}
+      {assignedBuildings && assignedBuildings.length > 1 && <Notice kind="error">This account has {assignedBuildings.length} assigned buildings. Ask an administrator to resolve the memberships so exactly one remains.</Notice>}
+      {pageContent}
     </main>
   </div>;
 }
 
 function App() {
-  const initial = useRemote<SessionResponse>(publicApi.session);
-  const [transition, setTransition] = useState<SetupPostResponse | null>();
-  const [expired, setExpired] = useState(false);
-  const expire = useCallback(() => {
-    setExpired(true);
-    setTransition(null);
+  const sessionRequest = useRemote<SessionResponse>(publicApi.session);
+  // An undefined override uses the startup session. Null records sign-out or expiry.
+  const [sessionOverride, setSessionOverride] = useState<SetupPostResponse | null>();
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const handleSessionExpiry = useCallback(() => {
+    setSessionExpired(true);
+    setSessionOverride(null);
   }, []);
-  const current = transition === undefined ? initial.data : transition;
-  const token = current?.csrf ?? null;
-  const api = useMemo(() => createApi(token, expire), [token, expire]);
+  const currentSession = sessionOverride === undefined ? sessionRequest.data : sessionOverride;
+  const csrfToken = currentSession?.csrf ?? null;
+  const api = useMemo(() => createApi(csrfToken, handleSessionExpiry), [csrfToken, handleSessionExpiry]);
 
-  if (!initial.data) return <div className="standalone">
-    {initial.error ? <Notice kind="error" retry={initial.reload}>{initial.error}</Notice> : <Notice>Loading Sixth Sense Detection…</Notice>}
+  if (!sessionRequest.data) return <div className="standalone">
+    {sessionRequest.error ? <Notice kind="error" retry={sessionRequest.reload}>{sessionRequest.error}</Notice> : <Notice>Loading Sixth Sense Detection…</Notice>}
   </div>;
 
-  if (!current?.user || !current.csrf) return <Credentials
-    setup={transition === undefined && initial.data.setup_required} expired={expired} onSignIn={value => {
-      setExpired(false);
-      setTransition(value);
+  if (!currentSession?.user || !currentSession.csrf) return <AccountForm
+    setup={sessionOverride === undefined && sessionRequest.data.setup_required} expired={sessionExpired} onAuthenticated={session => {
+      setSessionExpired(false);
+      setSessionOverride(session);
     }} />;
 
-  return <Workspace key={current.user.id} api={api} session={{ user: current.user, csrf: current.csrf }}
-    onSignOut={() => setTransition(null)} />;
+  return <Workspace key={currentSession.user.id} api={api} session={{ user: currentSession.user, csrf: currentSession.csrf }}
+    onSignOut={() => setSessionOverride(null)} />;
 }
 
 const root = document.getElementById('root');

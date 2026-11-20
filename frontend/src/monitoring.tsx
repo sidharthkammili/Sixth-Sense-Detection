@@ -1,23 +1,28 @@
 import { useCallback, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Activity, Bell, Clock3, Layers3, RefreshCw, Users } from 'lucide-react';
 import { DataSourceSchema } from '@ssd/contracts';
-import type { Alert, Building, DashboardResponse, DashboardRoom, Forecast, LatestReading } from '@ssd/contracts';
+import type { Alert, Building, DashboardQuery, DashboardResponse, DashboardRoom, Forecast, LatestReading } from '@ssd/contracts';
 import type { Api } from './api';
-import { Plan } from './plan';
+import { BuildingPlan } from './plan';
 import { useRemote } from './remote';
 import { Feedback, Field, Notice, Panel, displayNumber, formatTime, percentage, useAction } from './ui';
 
-const sources = { physical: 'Physical sensors', isaacsim: 'Isaac Sim', demo: 'Demo readings' } as const;
-type Source = keyof typeof sources;
+const sourceLabels = {
+  physical: 'Physical sensors', isaacsim: 'Isaac Sim', demo: 'Demo readings',
+} satisfies Record<DashboardQuery['source'], string>;
 const utcHour = (hour: number) => `${hour.toString().padStart(2, '0')}:00`;
 
 function readingLabel(reading: LatestReading | null) {
+  // No reading means presence is unknown. A reported count of zero is a measurement.
   if (reading === null) return 'Unknown';
   return reading.present ? 'Occupied' : 'Empty';
 }
 
 function ReadingBadge({ reading }: { reading: LatestReading | null }) {
-  return <span className={`badge ${reading?.stale ? 'badge-warn' : reading?.present ? 'badge-good' : 'badge-neutral'}`}>
+  const presenceStyle = reading?.present ? 'badge-good' : 'badge-neutral';
+  const badgeStyle = reading?.stale ? 'badge-warn' : presenceStyle;
+  return <span className={`badge ${badgeStyle}`}>
     {readingLabel(reading)}{reading?.stale && ' · Stale'}
   </span>;
 }
@@ -57,23 +62,25 @@ function RoomReading({ room }: { room: DashboardRoom }) {
 
 function Overview({ snapshot, onRoom }: { snapshot: DashboardResponse; onRoom: (id: string) => void }) {
   const rooms = snapshot.rooms;
-  const current = rooms.filter(room => room.latest && !room.latest.stale);
-  const activity = new Map(rooms.map(room => [room.id, room.heatmap.occupied_fraction]));
-  const room = rooms.find(item => item.id === snapshot.selected_room_id);
+  const roomsWithCurrentReadings = rooms.filter(room => room.latest && !room.latest.stale);
+  const occupiedFractionByRoom = new Map(rooms.map(room => [room.id, room.heatmap.occupied_fraction]));
+  const selectedRoom = rooms.find(room => room.id === snapshot.selected_room_id);
   return <div className="page-stack">
     <div className="metrics">
       <Metric label="Monitored rooms" value={rooms.length} description="Configured in this building" icon={Layers3} />
-      <Metric label="Occupied now" value={current.filter(room => room.latest?.present).length} description={`Among ${current.length} rooms with current readings`} icon={Users} />
-      <Metric label="Unknown or stale" value={rooms.length - current.length} description="Rooms without a current reading" icon={Clock3} />
+      <Metric label="Occupied now" value={roomsWithCurrentReadings.filter(room => room.latest?.present).length} description={`Among ${roomsWithCurrentReadings.length} rooms with current readings`} icon={Users} />
+      <Metric label="Unknown or stale" value={rooms.length - roomsWithCurrentReadings.length} description="Rooms without a current reading" icon={Clock3} />
       <Metric label="Open alerts" value={snapshot.alerts.filter(alert => !alert.acknowledged_at).length} description="Among the latest 100 alerts" icon={Bell} />
     </div>
     <div className="split-layout split-reading">
       <Panel title="Room activity" detail="Share of observed time occupied · last 24 hours">
-        <Plan building={snapshot.building} rooms={rooms} selected={room?.id} activity={activity} />
+        <BuildingPlan building={snapshot.building} rooms={rooms} selectedRoomId={selectedRoom?.id} occupiedFractionByRoom={occupiedFractionByRoom} />
         <div className="activity-legend"><span><i /> 0%</span><span><i /> 100%</span><span><i /> No observations</span></div>
       </Panel>
       <Panel title="Latest reading" detail="Presence, headcount and confidence for the selected room.">
-        {room ? <div className="form-stack"><RoomPicker rooms={rooms} selected={room.id} onChange={onRoom} /><RoomReading room={room} /></div>
+        {selectedRoom ? <div className="form-stack">
+          <RoomPicker rooms={rooms} selected={selectedRoom.id} onChange={onRoom} /><RoomReading room={selectedRoom} />
+        </div>
           : <p className="empty">Configure a room to see its latest reading here.</p>}
       </Panel>
     </div>
@@ -167,32 +174,46 @@ function ForecastPage({ snapshot, onRoom }: { snapshot: DashboardResponse; onRoo
 }
 
 export function Monitoring({ api, building, page }: { api: Api; building: Building; page: 'overview' | 'alerts' | 'forecast' }) {
-  const [source, setSource] = useState<Source>('physical');
-  const [roomId, setRoomId] = useState<string>();
-  const load = useCallback((signal: AbortSignal) => api.dashboard({
-    building_id: building.id, source, room_id: roomId,
-  }, signal), [api, building.id, source, roomId]);
-  const { data, error, reload } = useRemote(load, 5_000);
+  const [source, setSource] = useState<DashboardQuery['source']>('physical');
+  const [requestedRoomId, setRequestedRoomId] = useState<string>();
+  // Omitting room_id lets the dashboard endpoint choose the default room.
+  const loadDashboard = useCallback((signal: AbortSignal) => api.dashboard({
+    building_id: building.id, source, room_id: requestedRoomId,
+  }, signal), [api, building.id, source, requestedRoomId]);
+  const { data: snapshot, error, reload } = useRemote(loadDashboard, 5_000);
+
+  let pageContent: ReactNode;
+  if (snapshot) {
+    switch (page) {
+      case 'overview':
+        pageContent = <Overview snapshot={snapshot} onRoom={setRequestedRoomId} />;
+        break;
+      case 'forecast':
+        pageContent = <ForecastPage snapshot={snapshot} onRoom={setRequestedRoomId} />;
+        break;
+      case 'alerts':
+        pageContent = <Panel title="Restricted-room alerts" detail="Latest 100 alerts for the selected source.">
+          {snapshot.alerts.length ? <ul className="alerts">{snapshot.alerts.map(alert => <AlertItem key={alert.id} api={api} alert={alert} refresh={reload} />)}</ul>
+            : <p className="empty">No restricted-room alerts for this source.</p>}
+        </Panel>;
+        break;
+    }
+  }
 
   return <div className="page-stack">
     <div className="monitor-toolbar">
       <div><Field label="Monitoring source"><select value={source} onChange={event => setSource(DataSourceSchema.parse(event.target.value))}>
-        {Object.entries(sources).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        {Object.entries(sourceLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select></Field>
       <p>The API reports each monitoring feed separately.</p></div>
       <div className="monitor-refresh">
-        {data && <span>Updated {formatTime(data.updated_at)}</span>}
+        {snapshot && <span>Updated {formatTime(snapshot.updated_at)}</span>}
         <button className="button button-secondary" type="button" onClick={reload}><RefreshCw size={15} /> Refresh</button>
       </div>
     </div>
     {source === 'demo' && <Notice>Demo readings are synthetic.</Notice>}
     {error && <Notice kind="error" retry={reload}>{error}</Notice>}
-    {!data && !error && <Notice>Loading monitoring data…</Notice>}
-    {data && (page === 'overview' ? <Overview snapshot={data} onRoom={setRoomId} />
-      : page === 'forecast' ? <ForecastPage snapshot={data} onRoom={setRoomId} />
-        : <Panel title="Restricted-room alerts" detail="Latest 100 alerts for the selected source.">
-          {data.alerts.length ? <ul className="alerts">{data.alerts.map(alert => <AlertItem key={alert.id} api={api} alert={alert} refresh={reload} />)}</ul>
-            : <p className="empty">No restricted-room alerts for this source.</p>}
-        </Panel>)}
+    {!snapshot && !error && <Notice>Loading monitoring data…</Notice>}
+    {pageContent}
   </div>;
 }
