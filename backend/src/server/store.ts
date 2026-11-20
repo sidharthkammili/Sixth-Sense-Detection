@@ -221,6 +221,7 @@ export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
       x,
       y,
       width,
+      length,
       height
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
