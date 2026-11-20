@@ -42,16 +42,18 @@ interface SensorRow {
     y: number,
     z: number,
     rotation: number,
-    enabled: boolean
+    enabled: boolean,
     pitch: number,
 }
 
+// x, y is center of room
 interface RoomGeometry {
   x: number,
   y: number,
   width: number,
   length: number,
-  height: number,
+  // height: number,
+  // building_id: string
 }
 
 function roomFor(db: DatabaseSync, roomId: string, userId: string) {
@@ -73,14 +75,85 @@ function roomFor(db: DatabaseSync, roomId: string, userId: string) {
   return row;
 }
 
-function checkRoomFitsFloorplan(db: DatabaseSync, geometry: RoomGeometry) {
+function checkRoomFitsFloorplan(db: DatabaseSync, geometry: RoomGeometry, building_id: string): boolean {
   //TODO: implement function to check that room fits within dimensions of building,
+  // I want to pull the dimensions of the room
+
+  // we also have the table user_buildings, but I think we don't need to check that here, because the buildingFor function already checks that the user has access to the building, and if they don't, it will throw an error before we get here.
+  // center of a building is always (0,0)
+  const building = db.prepare(`
+    SELECT buildings.width, buildings.length
+    FROM buildings
+    WHERE id = ?
+  `).get(building_id) as unknown as { width: number, length: number} | undefined;
+
+  // check if building exists
+  if (!building) {
+    return false;
+  }
+
+  // create building bounds
+  const building_lower = { x: -building.width / 2, y: -building.length / 2 };
+  const building_upper = { x: building.width / 2, y: building.length / 2 };
+
+  // create room bounds
+  const room_lower = { x: geometry.x - geometry.width / 2, y: geometry.y - geometry.length / 2 };
+  const room_upper = { x: geometry.x + geometry.width / 2, y: geometry.y + geometry.length / 2 };
+  
+
+  // compare the room boundaries to the building boundaries
+  if (room_lower.x < building_lower.x || room_lower.y < building_lower.y ||
+      room_upper.x > building_upper.x || room_upper.y > building_upper.y) {
+    return false;
+  }
+
   return true;
 }
 
-function checkRoomGeometryConflict(db: DatabaseSync, geometry: RoomGeometry) {
-  //TODO: optionally implement checking overlapping rooms
+function checkRoomGeometryConflict(db: DatabaseSync, geometry: RoomGeometry, building_id: string): boolean {
+
+  // pull all rooms from the building 
+  const existingRooms = db.prepare(`
+    SELECT x, y, width, length
+    FROM rooms
+    WHERE building_id = ?
+  `).all(building_id) as unknown as RoomGeometry[] | undefined;
+
+  // ensure rooms exist for the building, if not, throw an error
+  requireValue(existingRooms, 'No rooms found for this building.', 404);
+
+  // check if the new room overlaps with any existing rooms
+  for (const room of existingRooms) {
+    if (roomsOverlap(room, geometry)) {
+      return false;
+    }
+  }
+
   return true;
+}
+
+function roomsOverlap(a: RoomGeometry, b: RoomGeometry): boolean {
+  // Calculate the boundaries of both rooms
+  const aLeft = a.x - a.width / 2;
+  const aRight = a.x + a.width / 2;
+  const aBottom = a.y - a.length / 2;
+  const aTop = a.y + a.length / 2;
+
+  const bLeft = b.x - b.width / 2;
+  const bRight = b.x + b.width / 2;
+  const bBottom = b.y - b.length / 2;
+  const bTop = b.y + b.length / 2;
+
+
+  // Check if the rooms are separated along the x or y axis
+  const separated =
+    aRight <= bLeft || // a is to the left of b
+    aLeft >= bRight || // a is to the right of b
+    aTop <= bBottom || // a is below b
+    aBottom >= bTop;   // a is above b
+
+  // return true if the rooms overlap (i.e., they are not separated)
+  return !separated;
 }
 
 router.get('/rooms', (req, res) => {
@@ -144,11 +217,11 @@ router.post('/rooms', (req, res, next) => {
       req.user.id
     );
 
-    const geometry = {x: b.x, y: b.y, width: b.width, length: b.length, height: b.height};
+    const geometry = {x: b.x, y: b.y, width: b.width, length: b.length};
 
-    requireValue(checkRoomFitsFloorplan(db, geometry), "Room must fit within floorplan", 409);
+    requireValue(checkRoomFitsFloorplan(db, geometry, b.building_id), "Room must fit within floorplan", 409);
 
-    requireValue(checkRoomGeometryConflict(db, geometry), "Room dimensions conflict with existing room", 409);
+    requireValue(checkRoomGeometryConflict(db, geometry, b.building_id), "Room dimensions conflict with existing room", 409);
     
     requireRole(building.role, ['owner', 'admin']);
 
