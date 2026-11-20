@@ -7,13 +7,12 @@ const router = Router();
 import { requireValue } from '../services/requireValue.js';
 import { DatabaseSync } from 'node:sqlite';
 import type { UUID } from 'node:crypto';
-import { type User, type Room, RoomPostRequestSchema, RoomPatchRequestSchema, RoomGeometrySchema } from '@ssd/contracts';
+import { type User, type Room, RoomPostRequestSchema, RoomPatchRequestSchema} from '@ssd/contracts';
 import { BuildingRole } from '../../types/building.js';
 import { userInfo } from 'node:os';
 import { buildingFor, requireRole } from '../services/buildingFor.js';
 import { HttpError } from '../../types/errors/http-error.js';
 import { parse } from 'node:path';
-import { geometry } from '../services/requireValue.mjs';
 
 
 // Room is defined as having all values from the room table
@@ -204,6 +203,7 @@ router.post('/rooms', (req, res, next) => {
     const parsedBody = RoomPostRequestSchema.safeParse(req.body);
 
     if(!parsedBody.success){
+      console.log(parsedBody.error.message);
       throw new HttpError(400, "Invalid Request Shape");
     }
 
@@ -231,7 +231,7 @@ router.post('/rooms', (req, res, next) => {
       INSERT INTO rooms (
         id, building_id, name, capacity, restricted,
         x, y, width, length, height
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       building.id,
@@ -281,7 +281,6 @@ router.patch('/rooms/:id', (req, res, next) => {
     );
 
     requireRole(room.role, ['owner', 'admin']);
-    RoomGeometrySchema.parse({ ...room, ...b });
     
     const updates: string[] = [];
     const values: (string | number | null)[] = [];
