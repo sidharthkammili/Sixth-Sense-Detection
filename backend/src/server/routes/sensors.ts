@@ -269,6 +269,8 @@ router.patch('/sensors/:id', authenticate, (req: Request<{ id: string }, Sensors
         }
 
         //TODO Replace with call to database getting building dimensions
+        
+
         const buildingLimits = {min_x: -999, max_x: 999, min_y: -999, max_y:999};
 
         if (body['x'] !== undefined){

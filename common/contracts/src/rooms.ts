@@ -15,12 +15,7 @@ export const RoomSchema = z.object({
 
 export type Room = z.infer<typeof RoomSchema>;
 
-export const RoomGeometrySchema = RoomSchema.pick({ x: true, y: true, width: true, height: true })
-    .refine(room => room.x + room.width <= 1.000001 && room.y + room.height <= 1.000001,
-        'The complete room must fit within the floor plan.');
-
 export const RoomPostRequestSchema = RoomSchema.extend({building_id: z.uuid()}).omit({id: true})
-    .refine(room => RoomGeometrySchema.safeParse(room).success, 'The room must fit within the floor plan.');
 
 export type RoomPostRequest = z.infer<typeof RoomPostRequestSchema>;
 
