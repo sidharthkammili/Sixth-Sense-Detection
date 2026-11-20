@@ -7,6 +7,24 @@ import { AlertsPatchRequest, AlertsPatchResponse } from '@ssd/contracts';
 
 const router = Router();
 
+
+//TODO
+
+/*
+Need to create a function to handle the size of sensors. To make sure that sensors can fit without a room.
+Also make sure that the sensor exists within a room
+Same with rooms, we need to make sure that the room exists within a building. and when we add dimensions to the room, we need to make sure
+that it will fit within the building. This would mean we need to pull all of the rooms and their dimensions and make sure that the new room will fit within the building.
+Clusters post, and patch, sensors patch
+*/
+
+//TODO our buildings and rooms will have min/max for x/y that will give us the dimensions of each of them.
+//TODO check that a sensor exists within a building., perhaps it's not necessasry to check if it's with a room
+//* how difficult would it be for the frontend to change the room a sensors is in? 
+//* check the parent room of the sensor to check if it exists within a room.
+//* if we drag a sensor to a new room, the frontend will need to update both the original parent and the new room at the same time.
+
+
 interface AlertRow {
     id: UUID
 };
