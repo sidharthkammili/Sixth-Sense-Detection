@@ -274,13 +274,13 @@ router.patch('/sensors/:id', authenticate, (req: Request<{ id: string }, Sensors
         const buildingLimits = {min_x: -999, max_x: 999, min_y: -999, max_y:999};
 
         if (body['x'] !== undefined){
-            if (buildingLimits['min_x'] < body['x'] || buildingLimits['max_x'] > body['x']){
+            if (body.x < buildingLimits.min_x || body.x > buildingLimits.max_x){
                 throw new HttpError(409, "Sensor outside building");
             }
         }
         
         if (body['y'] !== undefined){
-            if (buildingLimits['min_y'] < body['y'] || buildingLimits['max_y'] > body['y']){
+            if (body.y < buildingLimits.min_y || body.y > buildingLimits.max_y){
                 throw new HttpError(409, "Sensor outside building");
             }
         } 
