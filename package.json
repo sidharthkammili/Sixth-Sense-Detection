@@ -8,12 +8,15 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "build": "npm run build --workspace=@ssd/contracts && npm run build --workspace=@ssd/backend",
-    "typecheck": "npm run typecheck --workspace=@ssd/backend",
+    "build": "npm run build:backend && npm run build:frontend",
+    "build:backend": "npm run build --workspace=@ssd/contracts && npm run build --workspace=@ssd/backend",
+    "build:frontend": "npm run build --workspace=@ssd/frontend",
+    "typecheck": "npm run typecheck --workspace=@ssd/contracts && npm run typecheck --workspace=@ssd/backend && npm run typecheck --workspace=@ssd/frontend",
     "start": "node --env-file-if-exists=.env backend/dist/server/index.js",
-    "dev": "npm run dev --workspace=@ssd/backend",
-    "test": "npm run build && node backend/src/scripts/test.mjs",
-    "check": "node backend/src/scripts/check.mjs",
+    "dev": "npm run dev --workspace=@ssd/frontend",
+    "test": "npm run build:backend && node backend/src/scripts/test.mjs",
+    "test:browser": "npm run build && npm run test:browser --workspace=@ssd/frontend",
+    "check": "node backend/src/scripts/check.mjs && npm run lint --workspace=@ssd/frontend",
     "create-client": "node backend/scripts/create-client.mjs",
     "sensor-key": "node backend/scripts/sensor-key.mjs",
     "simulate": "node backend/scripts/simulate.mjs"
