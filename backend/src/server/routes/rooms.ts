@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
-import { text, geometry } from '../services/requireValue.mjs';
 
 const router = Router();
 
@@ -8,7 +7,7 @@ const router = Router();
 import { requireValue } from '../services/requireValue.js';
 import { DatabaseSync } from 'node:sqlite';
 import type { UUID } from 'node:crypto';
-import { type User, type Room, RoomPostRequestSchema, RoomPatchRequestSchema, RoomGeometrySchema } from '@ssd/contracts';
+import { type User, type Room, RoomPostRequestSchema, RoomPatchRequestSchema} from '@ssd/contracts';
 import { BuildingRole } from '../../types/building.js';
 import { userInfo } from 'node:os';
 import { buildingFor, requireRole } from '../services/buildingFor.js';
@@ -46,10 +45,13 @@ interface SensorRow {
     pitch: number,
 }
 
-
-
-
-
+interface RoomGeometry {
+  x: number,
+  y: number,
+  width: number,
+  length: number,
+  height: number,
+}
 
 function roomFor(db: DatabaseSync, roomId: string, userId: string) {
   const row = db.prepare(`
@@ -68,6 +70,16 @@ function roomFor(db: DatabaseSync, roomId: string, userId: string) {
 
   requireValue(row, 'Room not found.', 404);
   return row;
+}
+
+function checkRoomFitsFloorplan(db: DatabaseSync, geometry: RoomGeometry) {
+  //TODO: implement function to check that room fits within dimensions of building,
+  return true;
+}
+
+function checkRoomGeometryConflict(db: DatabaseSync, geometry: RoomGeometry) {
+  //TODO: optionally implement checking overlapping rooms
+  return true;
 }
 
 router.get('/rooms', (req, res) => {
@@ -118,6 +130,7 @@ router.post('/rooms', (req, res, next) => {
     const parsedBody = RoomPostRequestSchema.safeParse(req.body);
 
     if(!parsedBody.success){
+      console.log(parsedBody.error.message);
       throw new HttpError(400, "Invalid Request Shape");
     }
 
@@ -130,6 +143,12 @@ router.post('/rooms', (req, res, next) => {
       b.building_id,
       req.user.id
     );
+
+    const geometry = {x: b.x, y: b.y, width: b.width, length: b.length, height: b.height};
+
+    requireValue(checkRoomFitsFloorplan(db, geometry), "Room must fit within floorplan", 409);
+
+    requireValue(checkRoomGeometryConflict(db, geometry), "Room dimensions conflict with existing room", 409);
     
     requireRole(building.role, ['owner', 'admin']);
 
@@ -138,8 +157,8 @@ router.post('/rooms', (req, res, next) => {
     db.prepare(`
       INSERT INTO rooms (
         id, building_id, name, capacity, restricted,
-        x, y, width, height
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        x, y, width, length, height
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       building.id,
@@ -149,6 +168,7 @@ router.post('/rooms', (req, res, next) => {
       b.x,
       b.y,
       b.width,
+      b.length,
       b.height
     );
 
@@ -188,7 +208,6 @@ router.patch('/rooms/:id', (req, res, next) => {
     );
 
     requireRole(room.role, ['owner', 'admin']);
-    RoomGeometrySchema.parse({ ...room, ...b });
     
     const updates: string[] = [];
     const values: (string | number | null)[] = [];
@@ -221,6 +240,11 @@ router.patch('/rooms/:id', (req, res, next) => {
     if (b.width !== undefined) {
       updates.push('width = ?');
       values.push(b.width);
+    }
+
+    if (b.length !== undefined) {
+      updates.push('length = ?');
+      values.push(b.length);
     }
 
     if (b.height !== undefined) {

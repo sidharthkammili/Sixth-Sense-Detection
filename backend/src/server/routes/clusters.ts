@@ -77,6 +77,7 @@ function getEditableRoom(db: DatabaseSync, roomId: string, userId: string) {
 function syncSensors(db: DatabaseSync, clusterId: string, sensors: ClusterSensorConfig[]) {
     const desiredTypes = new Set(sensors.map(sensor => sensor.type));
 
+    //TODO Check sensors still fit in building
     const existingSensors = db.prepare(`
         SELECT id, type
         FROM sensors
