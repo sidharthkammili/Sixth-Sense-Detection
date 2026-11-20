@@ -48,7 +48,7 @@ def create_user(conn, name, email, password):
 
     return str(user_id)
 
-def create_client(name, email, password, building_name):
+def create_client(name, email, password, building_name, width, length):
     conn = sqlite3.connect(db_path)
 
     user_id = create_user(conn, name, email, password)
@@ -57,8 +57,8 @@ def create_client(name, email, password, building_name):
 
     cursor = conn.cursor()
 
-    building_data = (building_id, building_name)
-    cursor.execute("INSERT INTO buildings (id, name, plan, plan_type) VALUES (?, ?, NULL, NULL)", building_data)
+    building_data = (building_id, building_name, width, length)
+    cursor.execute("INSERT INTO buildings (id, name, plan, plan_type, width, length) VALUES (?, ?, NULL, NULL, ?, ?)", building_data)
 
     user_buildings_data = (user_id, building_id, 'owner')
 
@@ -70,10 +70,11 @@ def create_client(name, email, password, building_name):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 5:
-        print("Usage: python CreateClient.py <name> <email> <password> <building_name>")
+    if len(sys.argv) != 7:
+        print("Usage: python CreateClient.py <name> <email> <password> <building_name> <building_width> <building_length>")
+        exit(1)
 
-    user, building = create_client(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4])
+    user, building = create_client(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6])
     print(f"Created new building:\nOwner User Id: {user}\nBuilding ID: {building}\n")
 
 

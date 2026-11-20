@@ -51,12 +51,13 @@ export function openStore(directory: string) {
     );
 
     -- Physical building hierarchy
-    -- TODO: Add dimension fields
     CREATE TABLE IF NOT EXISTS buildings (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       plan BLOB,
-      plan_type TEXT
+      plan_type TEXT,
+      width FLOAT NOT NULL,
+      length FLOAT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS rooms (
@@ -68,6 +69,7 @@ export function openStore(directory: string) {
       x REAL NOT NULL,
       y REAL NOT NULL,
       width REAL NOT NULL,
+      length REAL NOT NULL,
       height REAL NOT NULL
     );
 
@@ -219,6 +221,7 @@ export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
       x,
       y,
       width,
+      length,
       height
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
@@ -541,14 +544,15 @@ export function createInitialSetup(
     // Create the initial building.
     const buildingId = randomUUID();
 
-    //TODO: Add dimenions to initial building
     db.prepare(`
       INSERT INTO buildings (
         id,
         name,
         plan,
-        plan_type
-      ) VALUES (?, ?, NULL, NULL)
+        plan_type,
+        width,
+        length
+      ) VALUES (?, ?, NULL, NULL, 50, 50)
     `).run(
       buildingId,
       buildingName.trim()
