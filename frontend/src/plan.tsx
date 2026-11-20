@@ -38,7 +38,7 @@ export function Plan({ building, rooms, selected, activity, coverage = [] }: {
     ...coverage.map(sensor => -sensor.y - sensorSpecs[sensor.type].range));
   const maxY = Math.max(length / 2, ...drawable.map(room => -room.y + room.length / 2),
     ...coverage.map(sensor => -sensor.y + sensorSpecs[sensor.type].range));
-  const labelSize = Math.max(maxX - minX, maxY - minY) / 46;
+  const labelSize = Math.max(maxX - minX, maxY - minY) / 25;
 
   return <div className="plan">
     <svg viewBox={`${minX - margin} ${minY - margin} ${maxX - minX + margin * 2} ${maxY - minY + margin * 2}`}
@@ -50,15 +50,20 @@ export function Plan({ building, rooms, selected, activity, coverage = [] }: {
       {drawable.map(room => {
         const fraction = activity?.get(room.id);
         const active = selected === room.id;
-        const size = Math.min(labelSize, room.length / 3, room.width / (Math.max(4, room.name.length) * 0.64));
+        const words = room.name.split(/\s+/);
+        const midpoint = Math.ceil(words.length / 2);
+        const lines = words.length > 1 ? [words.slice(0, midpoint).join(' '), words.slice(midpoint).join(' ')] : words;
+        const longest = Math.max(4, ...lines.map(line => line.length));
+        const size = Math.min(labelSize, room.length / (lines.length + 1.25), room.width / (longest * 0.64));
         return <g key={room.id}>
           <title>{room.name}{activity && (fraction == null ? ' · No observations' : ` · ${Math.round(fraction * 100)}% occupied`)}</title>
           <rect x={room.x - room.width / 2} y={-room.y - room.length / 2} width={room.width} height={room.length}
             fill={fraction == null ? (!activity && room.restricted ? '#574458' : '#25465a') : `hsl(167 49% ${25 + fraction * 30}%)`}
             stroke={active ? '#8ef5d2' : '#7594a7'} strokeWidth={active ? 2 : 1} vectorEffect="non-scaling-stroke" />
-          <text x={room.x} y={-room.y} fill="white" textAnchor="middle" dominantBaseline="central" fontSize={size}>
-            {room.name}
-          </text>
+          {size >= labelSize * 0.6 && <text fill="white" textAnchor="middle" dominantBaseline="central" fontSize={size}>
+            {lines.map((line, index) => <tspan key={index} x={room.x}
+              y={-room.y + (index - (lines.length - 1) / 2) * size * 1.1}>{line}</tspan>)}
+          </text>}
         </g>;
       })}
       {coverage.map(sensor => {

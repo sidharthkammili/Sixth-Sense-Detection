@@ -78,7 +78,8 @@ function Overview({ snapshot, onRoom }: { snapshot: DashboardResponse; onRoom: (
       </Panel>
     </div>
     <Panel title="Room observations" detail="Observed duration and explicit entry events in the last 24 hours.">
-      {rooms.length ? <div className="table-wrap"><table>
+      {rooms.length ? <><p className="mb-2 text-xs text-slate-600 sm:hidden">Scroll to view all columns.</p>
+        <div className="table-wrap" role="region" aria-label="Room observations table" tabIndex={0}><table>
         <thead><tr><th scope="col">Room</th><th scope="col">Latest presence</th><th scope="col">Headcount</th>
           <th scope="col">Occupied / observed</th><th scope="col">Entry events</th></tr></thead>
         <tbody>{rooms.map(item => <tr key={item.id}>
@@ -89,7 +90,7 @@ function Overview({ snapshot, onRoom }: { snapshot: DashboardResponse; onRoom: (
             : `${displayNumber(item.heatmap.occupied_minutes)} / ${displayNumber(item.heatmap.observed_minutes)} min · ${percentage(item.heatmap.occupied_fraction)}`}</td>
           <td>{item.heatmap.entry_events}</td>
         </tr>)}</tbody>
-      </table></div> : <p className="empty">No rooms configured. Add a room in Building & rooms.</p>}
+      </table></div></> : <p className="empty">No rooms configured. Add a room in Building & rooms.</p>}
     </Panel>
   </div>;
 }
@@ -154,7 +155,7 @@ function ForecastPage({ snapshot, onRoom }: { snapshot: DashboardResponse; onRoo
       <div><dt>Holdout interval coverage</dt><dd>{percentage(forecast.interval_coverage)}</dd></div>
     </dl>
     {estimates && <details className="forecast-details"><summary>View hourly values</summary>
-      <div className="table-wrap"><table><thead><tr><th scope="col">Hour (UTC)</th><th scope="col">Expected people</th>
+      <div className="table-wrap" role="region" aria-label="Hourly forecast table" tabIndex={0}><table><thead><tr><th scope="col">Hour (UTC)</th><th scope="col">Expected people</th>
         <th scope="col">Lower</th><th scope="col">Upper</th><th scope="col">Samples</th></tr></thead>
         <tbody>{forecast.slots.map(slot => <tr key={slot.hour}><th scope="row">{utcHour(slot.hour)}</th>
           <td>{slot.expected === null ? 'Unavailable' : displayNumber(slot.expected)}</td>
