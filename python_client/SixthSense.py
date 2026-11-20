@@ -13,6 +13,7 @@ class RoomConfig:
     x: float
     y: float
     width: float
+    length: float
     height: float
     capacity: int
     restricted: bool
