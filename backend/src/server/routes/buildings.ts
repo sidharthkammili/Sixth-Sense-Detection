@@ -1,7 +1,8 @@
 import { BuildingPatchRequestSchema, BuildingResponse } from '@ssd/contracts';
-import { Router, Response, Request } from 'express';
+import { Router, Response } from 'express';
 import { requireValue } from '../services/requireValue.js';
 import { HttpError } from '../../types/errors/http-error.js';
+import { buildingFor, requireRole } from '../services/buildingFor.js';
 
 const router = Router();
 
@@ -33,13 +34,8 @@ router.patch('/buildings/:id', (req, res) => {
         throw new HttpError(400, "Invalid data shape");
     }
 
-    const building = db.prepare(`
-        SELECT b.id, b.name, b.plan_type, b.width, b.length, ub.role
-        FROM buildings AS b
-        JOIN user_buildings AS ub
-            ON ub.building_id = b.id
-        WHERE ub.user_id = ? AND b.id = ?
-    `).all(req.user.id, id);
+    const building = buildingFor(db, id, req.user.id);
+    requireRole(building.role, ['owner', 'admin']);
 
     const body = parsedBody.data;
 
@@ -52,7 +48,7 @@ router.patch('/buildings/:id', (req, res) => {
             values.push(body[field]);
         }
     }
-    db.prepare(`UPDATE sensors SET ${updates.join(', ')} WHERE id = ?`).run(...values, id);
+    db.prepare(`UPDATE buildings SET ${updates.join(', ')} WHERE id = ?`).run(...values, id);
 
     const updatedBuilding = db.prepare(`
         SELECT
