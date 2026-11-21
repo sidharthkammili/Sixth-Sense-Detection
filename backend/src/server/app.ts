@@ -96,8 +96,10 @@ export function createApplication({
   app.use('/api', demoRouter);
   app.use('/api', clusterRouter);
 
-  // Serve static client
-  app.use(express.static(resolve(root, 'frontend/src/public'), {
+  // Serve the built dashboard when present. The legacy client remains available
+  // for existing backend-only builds.
+  const frontend = resolve(root, 'frontend/dist');
+  app.use(express.static(existsSync(resolve(frontend, 'index.html')) ? frontend : resolve(root, 'frontend/src/public'), {
     index: 'index.html',
     dotfiles: 'ignore',
     fallthrough: true,

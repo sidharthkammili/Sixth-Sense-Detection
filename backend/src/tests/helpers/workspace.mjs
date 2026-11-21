@@ -40,7 +40,7 @@ export async function workspace(t, options = {}) {
   const buildings = await request('/api/buildings');
   const room = async (overrides = {}) => {
     const result = await request('/api/rooms', 'POST', { building_id: buildings.body.buildings[0].id,
-      name: 'Regression room', capacity: 10, restricted: false, x: 0.1, y: 0.1, width: 0.4, height: 0.4, ...overrides });
+      name: 'Regression room', capacity: 10, restricted: false, x: 0.1, y: 0.1, width: 0.4, length: 0.6, height: 0.4, ...overrides });
     if (result.status !== 201) throw new Error(`Room fixture failed with HTTP ${result.status}.`);
     return result.body.room;
   };

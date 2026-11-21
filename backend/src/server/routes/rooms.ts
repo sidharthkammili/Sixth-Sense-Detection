@@ -18,6 +18,7 @@ import { parse } from 'node:path';
 // Room is defined as having all values from the room table
 // enriched room adds the building name and the role of the user in that building
 interface enrichedRoomRow extends Room {
+    building_id: string;
     building_name: string;
     role: BuildingRole;
 }
@@ -72,9 +73,10 @@ function roomFor(db: DatabaseSync, roomId: string, userId: string) {
   return row;
 }
 
-function checkRoomFitsFloorplan(db: DatabaseSync, geometry: RoomGeometry) {
-  //TODO: implement function to check that room fits within dimensions of building,
-  return true;
+function checkRoomFitsFloorplan(building: { width: number; length: number }, geometry: RoomGeometry) {
+  return geometry.width > 0 && geometry.length > 0 && geometry.height > 0
+    && Math.abs(geometry.x) + geometry.width / 2 <= building.width / 2
+    && Math.abs(geometry.y) + geometry.length / 2 <= building.length / 2;
 }
 
 function checkRoomGeometryConflict(db: DatabaseSync, geometry: RoomGeometry) {
@@ -144,13 +146,12 @@ router.post('/rooms', (req, res, next) => {
       req.user.id
     );
 
-    const geometry = {x: b.x, y: b.y, width: b.width, length: b.length, height: b.height};
+    requireRole(building.role, ['owner', 'admin']);
 
-    requireValue(checkRoomFitsFloorplan(db, geometry), "Room must fit within floorplan", 409);
+    const geometry = {x: b.x, y: b.y, width: b.width, length: b.length, height: b.height};
+    requireValue(checkRoomFitsFloorplan(building, geometry), "Room dimensions must be positive and fit within the building.", 409);
 
     requireValue(checkRoomGeometryConflict(db, geometry), "Room dimensions conflict with existing room", 409);
-    
-    requireRole(building.role, ['owner', 'admin']);
 
     const id = randomUUID();
 
@@ -208,6 +209,18 @@ router.patch('/rooms/:id', (req, res, next) => {
     );
 
     requireRole(room.role, ['owner', 'admin']);
+
+    if (b.x !== undefined || b.y !== undefined || b.width !== undefined ||
+        b.length !== undefined || b.height !== undefined) {
+      const building = buildingFor(db, room.building_id, req.user.id);
+      requireValue(checkRoomFitsFloorplan(building, {
+        x: b.x ?? room.x,
+        y: b.y ?? room.y,
+        width: b.width ?? room.width,
+        length: b.length ?? room.length,
+        height: b.height ?? room.height,
+      }), 'Room dimensions must be positive and fit within the building.', 409);
+    }
     
     const updates: string[] = [];
     const values: (string | number | null)[] = [];

@@ -1,9 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { DashboardResponseSchema } from '@ssd/contracts';
+import { ClusterGetResponseSchema, DashboardResponseSchema, RoomResponseSchema } from '@ssd/contracts';
 import { insertReading } from '../server/store.js';
 import { workspace, pose } from './helpers/workspace.mjs';
+
+test('demo setup seeds centered rooms, supported sensors and displayable forecasts', async t => {
+  const w = await workspace(t, { demoEnabled: true });
+  const query = `building_id=${w.building.id}`;
+  const rooms = RoomResponseSchema.parse((await w.request(`/api/rooms?${query}`)).body).rooms;
+  assert.equal(rooms.length, 6);
+  assert.ok(rooms.some(room => room.x < 0 && room.length > 0 && room.height > 0));
+  const clusters = ClusterGetResponseSchema.parse((await w.request(`/api/clusters?${query}`)).body).clusters;
+  assert.equal(clusters.length, rooms.length);
+  assert.equal(clusters[0].sensors[0].x, rooms.find(room => room.id === clusters[0].room_id).x);
+  const dashboard = DashboardResponseSchema.parse((await w.request(`/api/dashboard?${query}&source=demo`)).body);
+  assert.ok(dashboard.forecast.slots.some(slot => slot.expected !== null));
+});
 
 test('synthetic normalized fixtures retain stale semantics, decoded positions and source-separated alerts', async t => {
   const w = await workspace(t);

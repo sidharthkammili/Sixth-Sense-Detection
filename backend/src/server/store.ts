@@ -194,12 +194,12 @@ export function createUser(db: DatabaseSync, name: string, email: string, passwo
 
 export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
   const definitions: SeedData[] = [
-    ['Open workspace', 24, 0, 0.035, 0.07, 0.445, 0.47, 0, 180, 8],
-    ['Meeting room', 10, 0, 0.51, 0.07, 0.265, 0.30,0, 180, 4,],
-    ['Server room', 4, 1, 0.805, 0.07, 0.16, 0.30, 0, 180, 0],
-    ['Study room', 8, 0, 0.51, 0.425, 0.265, 0.50, 0, 180, 3],
-    ['Lobby', 16, 0, 0.035, 0.615, 0.445, 0.31, 0, 180, 2],
-    ['Storage', 4, 1, 0.805, 0.425, 0.16, 0.50, 0, 180, 0],
+    ['Open workspace', 24, 0, -12, 10, 17, 16, 3, 8],
+    ['Meeting room', 10, 0, 3, 12, 10, 10, 3, 4],
+    ['Server room', 4, 1, 14, 12, 8, 10, 3, 0],
+    ['Study room', 8, 0, 3, -5, 10, 14, 3, 3],
+    ['Lobby', 16, 0, -12, -12, 17, 12, 3, 2],
+    ['Storage', 4, 1, 14, -5, 8, 14, 3, 0],
   ];
 
   const instant = Date.now();
@@ -223,7 +223,7 @@ export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
       width,
       length,
       height
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const insertCluster = db.prepare(`
@@ -255,9 +255,7 @@ export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
     x,
     y,
     width,
-    length,
-    _z,
-    _rot,
+    height,
     initial
   ] of definitions) {
     const roomId = randomUUID();
@@ -291,12 +289,12 @@ export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
       sensorId,
       clusterId,
       `${name} sensor`,
-      'fused',
-      0.5,
-      0.15,
+      'mmwave',
+      x,
+      y,
+      2,
       0,
-      180,
-      0
+      180
     );
 
     // Generate 15 days of historical readings.
