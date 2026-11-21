@@ -75,7 +75,6 @@ function roomFor(db: DatabaseSync, roomId: string, userId: string) {
 }
 
 function checkRoomFitsFloorplan(db: DatabaseSync, geometry: RoomGeometry, building_id: string): boolean {
-  //TODO: implement function to check that room fits within dimensions of building,
   // I want to pull the dimensions of the room
 
   // we also have the table user_buildings, but I think we don't need to check that here, because the buildingFor function already checks that the user has access to the building, and if they don't, it will throw an error before we get here.
