@@ -168,6 +168,27 @@ router.post('/rooms', (req, res, next) => {
   }
 });
 
+router.delete('/rooms/:id', (req,res) =>{
+  const db = req.app.locals.db;
+
+  requireValue(req.user, "Not authenticated", 401);
+
+  const room = roomFor(
+    db,
+    req.params.id,
+    req.user.id
+  );
+
+  requireRole(room.role, ['owner', 'admin']);
+
+  db.prepare(`
+    DELETE FROM rooms
+    WHERE id = ?
+    `).run(room.id);
+
+  res.status(204).json();
+});
+
 router.patch('/rooms/:id', (req, res, next) => {
   try {
     const db = req.app.locals.db;
