@@ -1,155 +1,163 @@
 import os
-import socket
 import json
 import uuid
 import time
+import sqlite3
 import requests
 import torch
 import urllib3
 from datetime import datetime, timezone
-from typing import Dict, Tuple
+from typing import Dict, Optional, Any
 
 from models import Room, SensorCluster, RestrictedZone
 from ml_fusion import MultiClusterRoomNet, ml_update_room_state
 
 # --- Configuration ---
-UDP_IP = os.getenv("UDP_IP", "0.0.0.0")
-UDP_PORT = int(os.getenv("UDP_PORT", "5005"))
+ADAPTER_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(ADAPTER_DIR)
 
-API_BASE_URL = os.getenv("API_BASE_URL", "https://localhost:3000")
-TELEMETRY_API_URL = f"{API_BASE_URL}/api/telemetry"
-CONFIG_API_URL = f"{API_BASE_URL}/api/rooms/config"
+DB_PATH = os.getenv("DB_PATH", os.path.join(REPO_ROOT, "data", "sixth-sense.sqlite"))
+WEIGHTS_PATH = os.getenv("WEIGHTS_PATH", os.path.join(ADAPTER_DIR, "best_fusion_weights.pth"))
+
+API_BASE_URL = os.getenv("API_BASE_URL", "http://127.0.0.1:8080")
+FUSED_OUTPUT_URL = os.getenv("FUSED_OUTPUT_URL", f"{API_BASE_URL}/api/ml/fused")
 API_KEY = os.getenv("API_KEY", "your_client_ingestion_key")
-WEIGHTS_PATH = os.getenv("WEIGHTS_PATH", "best_fusion_weights.pth")
+POLL_INTERVAL_SEC = float(os.getenv("POLL_INTERVAL_SEC", "0.25"))
 
 # Disable SSL verification for local development with self-signed certificates
 VERIFY_SSL = os.getenv("VERIFY_SSL", "false").lower() == "true"
 if not VERIFY_SSL:
     urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-# Virtual sensor ID registered in the backend for fused room-level telemetry
-FUSED_SENSOR_ID = os.getenv("FUSED_SENSOR_ID", "fused-room-marker-uuid")
-DEFAULT_ROOM_ID = os.getenv("DEFAULT_ROOM_ID", "ROOM_01")
+# In-memory state synced from SQLite
+rooms: Dict[str, Room] = {}
+clusters: Dict[str, SensorCluster] = {}
+LAST_PUSH_TIME: Dict[str, float] = {}
 
 
-def load_building_config_from_backend() -> Tuple[Dict[str, Room], Dict[str, SensorCluster]]:
+def get_db_uri() -> str:
+    return f"file:{os.path.abspath(DB_PATH)}?mode=ro"
+
+
+def load_all_rooms_and_clusters_from_sqlite():
     """
-    Hydrate rooms, sensor cluster poses, and restricted zones from the backend database API.
-    Expected JSON response format from GET /api/rooms/config:
-    {
-      "rooms": [
-        {
-          "room_id": "ROOM_01",
-          "name": "Main Lab Room",
-          "width_x": 6.0,
-          "length_y": 6.0,
-          "height_z": 3.0,
-          "center_x": 0.0,
-          "center_y": 0.0,
-          "resolution": 0.25,
-          "clusters": [
-            {
-              "cluster_id": "CLUSTER_01",
-              "x_offset": -2.8, "y_offset": -2.8, "z_offset": 2.2,
-              "yaw_deg": 45.0, "pitch_deg": -15.0,
-              "mlx_fov_h": 110.0, "mlx_fov_v": 75.0,
-              "husky_fov_h": 60.0, "husky_fov_v": 45.0
-            }
-          ],
-          "restricted_zones": [
-            {
-              "zone_id": "ZONE_01", "name": "Server Rack Area",
-              "x_min": 0.5, "x_max": 2.5, "y_min": 0.5, "y_max": 2.5
-            }
-          ]
-        }
-      ]
-    }
-    Falls back to a single building-centered default room if the config API is unreachable.
+    Hydrate all existing rooms and clusters directly from sixth-sense.sqlite on startup.
     """
-    rooms_map: Dict[str, Room] = {}
-    clusters_map: Dict[str, SensorCluster] = {}
-    headers = {"X-Sensor-Key": API_KEY}
-
     try:
-        resp = requests.get(CONFIG_API_URL, headers=headers, timeout=3.0, verify=VERIFY_SSL)
-        resp.raise_for_status()
-        cfg = resp.json()
+        with sqlite3.connect(get_db_uri(), uri=True, timeout=2.0) as conn:
+            room_rows = conn.execute(
+                """
+                SELECT id, name, x, y, width, length, height
+                FROM rooms
+                """
+            ).fetchall()
 
-        for r_cfg in cfg.get("rooms", []):
-            room = Room(
-                room_id=r_cfg["room_id"],
-                name=r_cfg.get("name", r_cfg["room_id"]),
-                width_x=float(r_cfg["width_x"]),
-                length_y=float(r_cfg["length_y"]),
-                height_z=float(r_cfg.get("height_z", 3.0)),
-                center_x=float(r_cfg.get("center_x", 0.0)),
-                center_y=float(r_cfg.get("center_y", 0.0)),
-                resolution=float(r_cfg.get("resolution", 0.25)),
-            )
-
-            for z_cfg in r_cfg.get("restricted_zones", []):
-                room.add_zone(
-                    RestrictedZone(
-                        zone_id=z_cfg["zone_id"],
-                        name=z_cfg.get("name", z_cfg["zone_id"]),
-                        x_min=float(z_cfg["x_min"]),
-                        x_max=float(z_cfg["x_max"]),
-                        y_min=float(z_cfg["y_min"]),
-                        y_max=float(z_cfg["y_max"]),
-                    )
+            for r_id, r_name, rx, ry, rw, rl, rh in room_rows:
+                rooms[r_id] = Room(
+                    room_id=r_id,
+                    name=r_name,
+                    width_x=float(rw),
+                    length_y=float(rl),
+                    height_z=float(rh),
+                    center_x=float(rx),
+                    center_y=float(ry),
+                    resolution=0.25,
                 )
 
-            for c_cfg in r_cfg.get("clusters", []):
+            cluster_rows = conn.execute(
+                """
+                SELECT c.cluster_identifier, r.id,
+                       COALESCE(AVG(s.x), r.x),
+                       COALESCE(AVG(s.y), r.y),
+                       COALESCE(AVG(s.z), 1.5),
+                       COALESCE(AVG(s.rotation), 0.0),
+                       COALESCE(AVG(s.pitch), 0.0)
+                FROM clusters c
+                JOIN rooms r ON r.id = c.room_id
+                LEFT JOIN sensors s ON s.cluster_id = c.id
+                GROUP BY c.id
+                """
+            ).fetchall()
+
+            for cid, r_id, sx, sy, sz, yaw, pitch in cluster_rows:
+                if r_id not in rooms:
+                    continue
                 cluster = SensorCluster(
-                    cluster_id=c_cfg["cluster_id"],
-                    room_id=room.room_id,
-                    x_offset=float(c_cfg.get("x_offset", room.center_x)),
-                    y_offset=float(c_cfg.get("y_offset", room.center_y)),
-                    z_offset=float(c_cfg.get("z_offset", 1.5)),
-                    yaw_deg=float(c_cfg.get("yaw_deg", 0.0)),
-                    pitch_deg=float(c_cfg.get("pitch_deg", 0.0)),
-                    mlx_fov_h=float(c_cfg.get("mlx_fov_h", 110.0)),
-                    mlx_fov_v=float(c_cfg.get("mlx_fov_v", 75.0)),
-                    husky_fov_h=float(c_cfg.get("husky_fov_h", 60.0)),
-                    husky_fov_v=float(c_cfg.get("husky_fov_v", 45.0)),
+                    cluster_id=cid,
+                    room_id=r_id,
+                    x_offset=float(sx),
+                    y_offset=float(sy),
+                    z_offset=float(sz),
+                    yaw_deg=float(yaw),
+                    pitch_deg=float(pitch),
                 )
-                room.add_cluster(cluster)
-                clusters_map[cluster.cluster_id] = cluster
+                rooms[r_id].add_cluster(cluster)
+                clusters[cid] = cluster
 
-            rooms_map[room.room_id] = room
+        print(f"[Init] Hydrated {len(rooms)} room(s) and {len(clusters)} cluster(s) from SQLite.")
+    except sqlite3.Error as exc:
+        print(f"[Init Warning] Could not hydrate from SQLite '{DB_PATH}': {exc}")
 
-        if rooms_map:
-            print(
-                f"[Init] Hydrated {len(rooms_map)} room(s) and "
-                f"{len(clusters_map)} cluster(s) from backend."
-            )
-            return rooms_map, clusters_map
-    except Exception as exc:
-        print(f"[Warning] Could not hydrate config from '{CONFIG_API_URL}': {exc}")
 
-    # Fallback: single 6m x 6m room centered on the building origin (0, 0)
-    fallback_room = Room(
-        room_id=DEFAULT_ROOM_ID,
-        name="Main Lab Room",
-        width_x=6.0,
-        length_y=6.0,
-        height_z=3.0,
-        center_x=0.0,
-        center_y=0.0,
-        resolution=0.25,
+def sync_cluster_from_sqlite(cluster_identifier: str) -> Optional[SensorCluster]:
+    """
+    Dynamically load a newly added room/cluster from SQLite when its first telemetry arrives.
+    """
+    try:
+        with sqlite3.connect(get_db_uri(), uri=True, timeout=2.0) as conn:
+            row = conn.execute(
+                """
+                SELECT c.cluster_identifier, r.id, r.name, r.x, r.y, r.width, r.length, r.height,
+                       COALESCE(AVG(s.x), r.x),
+                       COALESCE(AVG(s.y), r.y),
+                       COALESCE(AVG(s.z), 1.5),
+                       COALESCE(AVG(s.rotation), 0.0),
+                       COALESCE(AVG(s.pitch), 0.0)
+                FROM clusters c
+                JOIN rooms r ON r.id = c.room_id
+                LEFT JOIN sensors s ON s.cluster_id = c.id
+                WHERE c.cluster_identifier = ?
+                GROUP BY c.id
+                """,
+                (cluster_identifier,),
+            ).fetchone()
+    except sqlite3.Error as exc:
+        print(f"[Sync Error] SQLite lookup failed for '{cluster_identifier}': {exc}")
+        return None
+
+    if not row:
+        return None
+
+    cid, r_id, r_name, rx, ry, rw, rl, rh, sx, sy, sz, yaw, pitch = row
+    if r_id not in rooms:
+        rooms[r_id] = Room(
+            room_id=r_id,
+            name=r_name,
+            width_x=float(rw),
+            length_y=float(rl),
+            height_z=float(rh),
+            center_x=float(rx),
+            center_y=float(ry),
+            resolution=0.25,
+        )
+
+    cluster = SensorCluster(
+        cluster_id=cid,
+        room_id=r_id,
+        x_offset=float(sx),
+        y_offset=float(sy),
+        z_offset=float(sz),
+        yaw_deg=float(yaw),
+        pitch_deg=float(pitch),
     )
-    # Restricted zone shifted into building-centered meters ([-3.0, +3.0] span)
-    fallback_room.add_zone(
-        RestrictedZone("ZONE_01", "Server Rack Area", 0.5, 2.5, 0.5, 2.5)
-    )
-    rooms_map[fallback_room.room_id] = fallback_room
-    print(f"[Init] Using fallback building-centered room '{fallback_room.room_id}'.")
-    return rooms_map, clusters_map
+    rooms[r_id].add_cluster(cluster)
+    clusters[cid] = cluster
+    print(f"[Sync] Loaded new room '{r_name}' and cluster '{cid}' from SQLite.")
+    return cluster
 
 
 # --- Initialization ---
-rooms, clusters = load_building_config_from_backend()
+load_all_rooms_and_clusters_from_sqlite()
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print(f"[Init] Loading PyTorch model on {device}...")
@@ -157,25 +165,21 @@ model = MultiClusterRoomNet(embed_dim=128, num_heads=4).to(device)
 
 try:
     model.load_state_dict(torch.load(WEIGHTS_PATH, map_location=device, weights_only=True))
-    print("[Init] Model weights loaded successfully.")
+    print(f"[Init] Model weights loaded successfully from '{WEIGHTS_PATH}'.")
 except FileNotFoundError:
     print(f"[Warning] '{WEIGHTS_PATH}' not found. Model will output noise until you run Train.py.")
 model.eval()
 
-# Per-room 1 Hz telemetry push throttle
-LAST_PUSH_TIME: Dict[str, float] = {}
-
 
 def push_fused_telemetry(room: Room, ml_results: Dict, data_source: str = "physical"):
     """
-    Push fused occupancy and unnormalized building-centered meter positions to /api/telemetry.
+    Push fused occupancy and building-centered meter positions to POST /api/ml/fused.
     """
     now = time.time()
     if now - LAST_PUSH_TIME.get(room.room_id, 0.0) < 1.0:
         return
     LAST_PUSH_TIME[room.room_id] = now
 
-    # Clamp detections to the room's building-centered bounds in meters (no [0, 1] normalization)
     x_min, x_max, y_min, y_max = room.bounds_xy()
     positions = []
     for human in ml_results.get("detected_humans_xy", []):
@@ -183,20 +187,20 @@ def push_fused_telemetry(room: Room, ml_results: Dict, data_source: str = "physi
         y_m = max(y_min, min(y_max, float(human["y"])))
         positions.append({"x": round(x_m, 3), "y": round(y_m, 3)})
 
-    is_present = ml_results["discrete_occupancy_count"] > 0
+    count = int(ml_results["discrete_occupancy_count"])
+    is_present = count > 0
     event_type = "entry" if ml_results.get("ml_intrusions") else "reading"
 
     payload = {
         "event_id": str(uuid.uuid4()),
         "room_id": room.room_id,
-        "sensor_id": FUSED_SENSOR_ID,
+        "cluster_id": None,
+        "sensor_id": None,
         "source": data_source,
-        "coordinate_frame": "building_meters",
         "captured_at": datetime.now(timezone.utc).isoformat(),
         "present": is_present,
-        "count": ml_results["discrete_occupancy_count"] if is_present else None,
+        "count": count if is_present else 0,
         "confidence": None,
-        "calibrated": False,
         "lower_count": None,
         "upper_count": None,
         "positions": positions,
@@ -206,111 +210,95 @@ def push_fused_telemetry(room: Room, ml_results: Dict, data_source: str = "physi
 
     headers = {"Content-Type": "application/json", "X-Sensor-Key": API_KEY}
     try:
-        requests.post(
-            TELEMETRY_API_URL, json=payload, headers=headers, timeout=2.0, verify=VERIFY_SSL
+        resp = requests.post(
+            FUSED_OUTPUT_URL, json=payload, headers=headers, timeout=2.0, verify=VERIFY_SSL
         )
-    except requests.exceptions.RequestException:
-        pass
+        resp.raise_for_status()
+        print(
+            f"[Push OK] room={room.name} ({room.room_id}) count={payload['count']} "
+            f"positions={positions} status={resp.status_code}"
+        )
+    except requests.exceptions.RequestException as exc:
+        print(f"[Push Error] Failed to POST to {FUSED_OUTPUT_URL}: {exc}")
 
 
-def udp_listener_thread():
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.bind((UDP_IP, UDP_PORT))
-    print(f"[Adapter] Listening on {UDP_IP}:{UDP_PORT}...")
+def process_cluster_telemetry(payload: Dict[str, Any]):
+    """
+    Processes the JSON stored in `cluster_telemetry.payload` by telemetry.mjs.
+    """
+    if not payload.get("awake", False):
+        return
 
-    ip_buffers: Dict[str, str] = {}
+    cid = str(payload.get("cluster_id", ""))
+    if not cid:
+        return
+
+    cluster = clusters.get(cid) or sync_cluster_from_sqlite(cid)
+    if not cluster:
+        print(f"[Warning] Cluster '{cid}' not found in SQLite. Skipping packet.")
+        return
+
+    active_room = rooms[cluster.room_id]
+    readings = payload.get("readings", {})
+
+    # Flatten thermal object from telemetry.mjs -> 768-element list expected by SensorCluster
+    thermal_obj = readings.get("thermal")
+    if isinstance(thermal_obj, dict) and "values" in thermal_obj:
+        readings["thermal"] = thermal_obj["values"]
+
+    payload["readings"] = readings
+    cluster.update_telemetry(payload)
+
+    with torch.no_grad():
+        ml_results = ml_update_room_state(active_room, model)
+
+    push_fused_telemetry(active_room, ml_results, data_source="physical")
+
+
+def poll_sqlite_telemetry():
+    """
+    Tails new rows from the backend's `cluster_telemetry` SQLite table.
+    """
+    db_uri = get_db_uri()
+    print(f"[Adapter] Watching `cluster_telemetry` in {os.path.abspath(DB_PATH)}...")
+
+    last_id = 0
+    try:
+        with sqlite3.connect(db_uri, uri=True, timeout=2.0) as conn:
+            row = conn.execute("SELECT COALESCE(MAX(id), 0) FROM cluster_telemetry").fetchone()
+            last_id = row[0] if row else 0
+            print(f"[Adapter] Starting from cluster_telemetry.id={last_id}")
+    except sqlite3.Error as exc:
+        print(f"[DB Init Warning] {exc}")
 
     while True:
         try:
-            data, addr = sock.recvfrom(65535)
-            chunk = data.decode("utf-8", errors="ignore").strip()
-            src_ip = addr[0]
+            with sqlite3.connect(db_uri, uri=True, timeout=2.0) as conn:
+                rows = conn.execute(
+                    """
+                    SELECT id, awake, payload
+                    FROM cluster_telemetry
+                    WHERE id > ?
+                    ORDER BY id ASC
+                    LIMIT 50
+                    """,
+                    (last_id,),
+                ).fetchall()
 
-            if chunk.startswith("{") and chunk.endswith("}"):
-                full_json_str = chunk
-                ip_buffers[src_ip] = ""
-            elif chunk.startswith("{"):
-                ip_buffers[src_ip] = chunk
-                continue
-            else:
-                ip_buffers[src_ip] = ip_buffers.get(src_ip, "") + chunk
-                if not ip_buffers.get(src_ip, "").endswith("}"):
+            for row_id, awake, payload_str in rows:
+                last_id = row_id
+                if not awake:
                     continue
-                full_json_str = ip_buffers[src_ip]
-                ip_buffers[src_ip] = ""
+                payload = json.loads(payload_str)
+                process_cluster_telemetry(payload)
 
-            full_json_str = full_json_str.replace("nan", "22.0").replace("NAN", "22.0")
-            payload = json.loads(full_json_str)
-
-            cid = payload.get("cluster_id")
-            if not cid:
-                continue
-
-            # Resolve cluster -> room; auto-register unknown clusters using packet pose if provided
-            if cid not in clusters:
-                target_room_id = payload.get("room_id", DEFAULT_ROOM_ID)
-                target_room = rooms.get(target_room_id) or next(iter(rooms.values()))
-                pose_cfg = payload.get("pose", {})
-                new_cluster = SensorCluster(
-                    cluster_id=cid,
-                    room_id=target_room.room_id,
-                    x_offset=float(pose_cfg.get("x_offset", target_room.center_x)),
-                    y_offset=float(pose_cfg.get("y_offset", target_room.center_y)),
-                    z_offset=float(pose_cfg.get("z_offset", 1.5)),
-                    yaw_deg=float(pose_cfg.get("yaw_deg", 0.0)),
-                    pitch_deg=float(pose_cfg.get("pitch_deg", 0.0)),
-                    mlx_fov_h=float(pose_cfg.get("mlx_fov_h", 110.0)),
-                    mlx_fov_v=float(pose_cfg.get("mlx_fov_v", 75.0)),
-                    husky_fov_h=float(pose_cfg.get("husky_fov_h", 60.0)),
-                    husky_fov_v=float(pose_cfg.get("husky_fov_v", 45.0)),
-                )
-                target_room.add_cluster(new_cluster)
-                clusters[cid] = new_cluster
-
-            cluster = clusters[cid]
-            active_room = rooms[cluster.room_id]
-
-            is_simulated = isinstance(payload.get("readings", payload).get("thermal"), dict)
-            data_source = "isaac_sim" if is_simulated else "physical"
-
-            # Normalize sensor reading keys across physical and simulated payloads
-            readings = payload.get("readings", payload)
-
-            thermal_data = readings.get("thermal")
-            if isinstance(thermal_data, dict):
-                readings["thermal"] = thermal_data.get(
-                    "values", thermal_data.get("pixels_c", [])
-                )
-
-            husky = readings.get("husky", {})
-            if "boxes" in husky:
-                for box in husky["boxes"]:
-                    if "xCenter" in box:
-                        box["x"] = box.pop("xCenter")
-                    if "yCenter" in box:
-                        box["y"] = box.pop("yCenter")
-                    if "width" in box:
-                        box["w"] = box.pop("width")
-                    if "height" in box:
-                        box["h"] = box.pop("height")
-                    if "ID" in box:
-                        box["id"] = box.pop("ID")
-
-            if "readings" in payload:
-                payload["readings"] = readings
-            else:
-                payload.update(readings)
-
-            cluster.update_telemetry(payload)
-
-            with torch.no_grad():
-                ml_results = ml_update_room_state(active_room, model)
-
-            push_fused_telemetry(active_room, ml_results, data_source)
-
+        except sqlite3.Error as exc:
+            print(f"[DB Poll Error] {exc}")
         except Exception as exc:
             print(f"[Adapter Error] {exc}")
 
+        time.sleep(POLL_INTERVAL_SEC)
+
 
 if __name__ == "__main__":
-    udp_listener_thread()
+    poll_sqlite_telemetry()

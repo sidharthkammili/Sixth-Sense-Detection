@@ -223,7 +223,7 @@ export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
       width,
       length,
       height
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const insertCluster = db.prepare(`
