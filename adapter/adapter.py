@@ -197,7 +197,7 @@ def push_fused_telemetry(room: Room, ml_results: Dict, data_source: str = "physi
         "cluster_id": None,
         "sensor_id": None,
         "source": data_source,
-        "captured_at": datetime.now(timezone.utc).isoformat(),
+        "captured_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "present": is_present,
         "count": count if is_present else 0,
         "confidence": None,
