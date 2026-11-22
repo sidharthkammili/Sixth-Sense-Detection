@@ -13,6 +13,66 @@ import { AlertSchema } from "./alerts.js";
 
 //TODO z.instanceoffile, .refine to replace checksum size and type validation
 
+// Reusable positive integer query parameter.
+export const LimitQuerySchema = z
+  .string()
+  .regex(/^\d+$/)
+  .transform(Number)
+  .pipe(z.number().int().positive());
+
+// Reusable ISO datetime query parameter.
+export const DateTimeQuerySchema = z.iso.datetime({
+  offset: true,
+});
+
+export const BuildingHeatmapQuerySchema = z.object({
+  building_id: z.uuid(),
+  source: DataSourceSchema.default('demo'),
+
+  start: DateTimeQuerySchema,
+  end: DateTimeQuerySchema,
+}).refine(
+  data => Date.parse(data.start) < Date.parse(data.end),
+  {
+    message: 'start must be earlier than end',
+    path: ['end'],
+  }
+);
+
+export type BuildingHeatmapQuery = z.infer<
+  typeof BuildingHeatmapQuerySchema
+>;
+
+export const HeatmapCellSchema = z.object({
+  x: z.number().int().nonnegative(),
+  y: z.number().int().nonnegative(),
+
+  // Accumulated occupancy attributed to this cell.
+  occupancy: z.number().nonnegative(),
+});
+
+export type HeatmapCell = z.infer<
+  typeof HeatmapCellSchema
+>;
+
+export const BuildingHeatmapResponseSchema = z.object({
+  building_id: z.uuid(),
+  width: z.number().positive(),
+  length: z.number().positive(),
+
+  source: DataSourceSchema,
+  start: z.iso.datetime({ offset: true }),
+  end: z.iso.datetime({ offset: true }),
+
+  cells: z.array(HeatmapCellSchema),
+
+  updated_at: z.number().int(),
+});
+
+export type BuildingHeatmapResponse = z.infer<
+  typeof BuildingHeatmapResponseSchema
+>;
+
 
 
 export const ReadingHistorySchema = z.object({
@@ -81,6 +141,42 @@ export const ForecastSchema = z.object({
 
 export type Forecast = z.infer<typeof ForecastSchema>;
 
+export const RoomHistoryQuerySchema = z.object({
+  source: DataSourceSchema.default('demo'),
+
+  start: DateTimeQuerySchema.optional(),
+  end: DateTimeQuerySchema.optional(),
+
+  limit: LimitQuerySchema.default(1000),
+}).refine(
+  data =>
+    !data.start ||
+    !data.end ||
+    Date.parse(data.start) < Date.parse(data.end),
+  {
+    message: 'start must be earlier than end',
+    path: ['end'],
+  }
+);
+
+export type RoomHistoryQuery = z.infer<
+  typeof RoomHistoryQuerySchema
+>;
+
+export const RoomHistoryResponseSchema = z.object({
+  room_id: z.uuid(),
+  source: DataSourceSchema,
+
+  history: z.array(ReadingHistorySchema),
+  forecast: ForecastSchema,
+
+  updated_at: z.number().int(),
+});
+
+export type RoomHistoryResponse = z.infer<
+  typeof RoomHistoryResponseSchema
+>;
+
 export const HeatmapSchema = z.object({
   occupied_minutes: z.number(),
   observed_minutes: z.number(),
@@ -90,6 +186,39 @@ export const HeatmapSchema = z.object({
 
 export type Heatmap = z.infer<typeof HeatmapSchema>;
 
+
+export const RoomHistoryParamsSchema = z.object({
+  id: z.uuid(),
+});
+
+export type RoomHistoryParams = z.infer<
+  typeof RoomHistoryParamsSchema
+>;
+
+export const BuildingAlertsQuerySchema = z.object({
+  building_id: z.uuid(),
+
+  // Omit source to retrieve alerts from all sources.
+  source: DataSourceSchema.optional(),
+
+  limit: LimitQuerySchema.default(100),
+});
+
+export type BuildingAlertsQuery = z.infer<
+  typeof BuildingAlertsQuerySchema
+>;
+
+export const BuildingAlertSchema = AlertSchema;
+
+export const BuildingAlertsResponseSchema = z.object({
+  building_id: z.uuid(),
+  alerts: z.array(BuildingAlertSchema),
+  updated_at: z.number().int(),
+});
+
+export type BuildingAlertsResponse = z.infer<
+  typeof BuildingAlertsResponseSchema
+>;
 
 export const LatestReadingSchema = ReadingSchema.extend({
   // HTTP snapshots decode the stored JSON. Coordinate element semantics remain
