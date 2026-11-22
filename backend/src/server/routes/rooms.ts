@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
-
+// should proably try to use zod for validation, but for now, just use requireValue and throw errors
 const router = Router();
 
 //Typescript imports
@@ -13,6 +13,10 @@ import { userInfo } from 'node:os';
 import { buildingFor, requireRole } from '../services/buildingFor.js';
 import { HttpError } from '../../types/errors/http-error.js';
 import { parse } from 'node:path';
+
+
+//*Important to note that rooms.ts does not handle rooms with heights non-positive heights
+// For a room like a basement, it will not be happy with a height of 0 or negative, and will throw an error.
 
 
 // Room is defined as having all values from the room table
@@ -110,14 +114,15 @@ function checkRoomFitsFloorplan(db: DatabaseSync, geometry: RoomGeometry, buildi
   return true;
 }
 
-function checkRoomGeometryConflict(db: DatabaseSync, geometry: RoomGeometry, building_id: string): boolean {
+function checkRoomGeometryConflict(db: DatabaseSync, geometry: RoomGeometry, building_id: string, roomToIgnore?: string): boolean {
 
   // pull all rooms from the building 
   const existingRooms = db.prepare(`
     SELECT x, y, width, length
     FROM rooms
     WHERE building_id = ?
-  `).all(building_id) as unknown as RoomGeometry[] | undefined;
+      AND (? IS NULL OR id != ?)
+  `).all(building_id, roomToIgnore ?? null, roomToIgnore ?? null) as unknown as RoomGeometry[] | undefined;
 
   // ensure rooms exist for the building, if not, throw an error
   requireValue(existingRooms, 'No rooms found for this building.', 404);
@@ -226,6 +231,8 @@ router.post('/rooms', (req, res, next) => {
 
     requireValue(checkRoomGeometryConflict(db, geometry, b.building_id), "Room dimensions conflict with existing room", 409);
     
+    requireValue(b.height > 0, "Room height must be positive", 409); // check that the room's height is positive
+
     requireRole(building.role, ['owner', 'admin']);
 
     const id = randomUUID();
@@ -285,11 +292,24 @@ router.patch('/rooms/:id', (req, res, next) => {
 
     requireRole(room.role, ['owner', 'admin']);
 
-    if (b.x !== undefined || b.y !== undefined || b.width !== undefined ||
-        b.length !== undefined) {
-      const building = buildingFor(db, room.building_id, req.user.id);
-      requireValue(checkRoomFitsFloorplan(db, room, building.id), 'Room dimensions must be positive and fit within the building.', 409);
-    }
+    const proposed = {
+      x: b.x ?? room.x,
+      y: b.y ?? room.y,
+      width: b.width ?? room.width,
+      length: b.length ?? room.length,
+    };
+
+    requireValue(
+      checkRoomFitsFloorplan(db, proposed, room.building_id),
+      'Room dimensions must be positive and fit within the building.',
+      409
+    );
+
+    requireValue(
+      checkRoomGeometryConflict(db, proposed, room.building_id, room.id),
+      'Room dimensions conflict with existing room.',
+      409
+    );
     
     const updates: string[] = [];
     const values: (string | number | null)[] = [];
@@ -330,9 +350,15 @@ router.patch('/rooms/:id', (req, res, next) => {
     }
 
     if (b.height !== undefined) {
+      if ((!Number.isFinite(b.height) || b.height <= 0)) {
+        throw new HttpError(409, 'Room height must be positive.');
+      }
       updates.push('height = ?');
       values.push(b.height);
     }
+    
+
+    
 
     if (updates.length === 0) {
       throw new HttpError(400, 'No fields provided to update.');

@@ -8,7 +8,7 @@ export const RoomSchema = z.object({
     y: z.number(),
     width: z.number(),
     length: z.number(),
-    height: z.number(),
+    height: z.number(), //make this positive if we ever use zod schema validation for rooms
     capacity: z.number().int().min(1).max(100_000),
     restricted: z.boolean()
 })
