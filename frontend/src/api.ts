@@ -15,7 +15,7 @@ import {
 import type {
   BuildingPatchRequest, ClusterPostRequest, ClustersPatchRequest, DashboardQuery,
   FloorPlanUpload, LoginPostRequest, RoomPatchRequest, RoomPostRequest, SetupPostRequest,
-  RoomHistoryQuery, RoomHistoryResponse, BuildingAlertsQuery, BuildingAlertsResponse,
+  RoomHistoryQuery, BuildingAlertsQuery,
   BuildingHeatmapQuery,
 } from '@ssd/contracts';
 
