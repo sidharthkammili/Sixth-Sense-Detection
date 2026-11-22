@@ -72,6 +72,11 @@ test('production dashboard works through real configuration, monitoring and acco
   assert.ok(existsSync(resolve(import.meta.dirname, '../dist/index.html')), 'Build the frontend before running its production browser checks.');
   const { origin, db } = await fixture(t, false);
   const { page, issues, expectedHttpErrors } = await browserPage(t, origin);
+  const monitoringRequests = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/dashboard')) monitoringRequests.push(url);
+  });
   await setup(page);
   assert.equal(await page.locator('.sidebar').evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(16, 35, 52)');
   await page.getByText('No rooms configured. Add a room in Building & rooms.').waitFor();
@@ -88,7 +93,7 @@ test('production dashboard works through real configuration, monitoring and acco
   await page.getByLabel('Restricted room').check();
   expectedHttpErrors.add(409);
   await button(page, 'Create room').click();
-  await page.getByRole('alert').filter({ hasText: 'fit within the building' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: 'Room must fit within floorplan' }).waitFor();
   await page.getByLabel('Center x offset (m)').fill('-8');
   await button(page, 'Create room').click();
   await button(page, 'Save room').waitFor();
@@ -137,14 +142,26 @@ test('production dashboard works through real configuration, monitoring and acco
   assert.equal(await page.getByLabel('Yaw · rotation (°)').inputValue(), '135');
 
   const room = db.prepare('SELECT id FROM rooms').get();
+  const building = db.prepare('SELECT id FROM buildings').get();
+  const secondRoomId = randomUUID();
+  db.prepare('INSERT INTO rooms(id, building_id, name, capacity, restricted, x, y, width, length, height) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .run(secondRoomId, building.id, 'Second room', 10, 0, 10, 4, 6, 8, 3);
   const cluster = db.prepare('SELECT id FROM clusters').get();
   const now = new Date().toISOString();
   insertReading(db, { event_id: randomUUID(), room_id: room.id, cluster_id: cluster.id, sensor_id: thermal,
     source: 'physical', captured_at: now, recorded_at: now, present: 1, count: 2, confidence: 0.8,
-    lower_count: 1, upper_count: 3, positions: [], duration_seconds: 60, event_type: 'entry' });
+    lower_count: 1, upper_count: 3, positions: [[-8, 4], [-8.2, 4.2]], duration_seconds: 60, event_type: 'entry' });
   await navigate(page, 'Overview');
-  await page.getByText('80%', { exact: true }).waitFor();
-  await page.getByText('1 / 1 min · 100%', { exact: true }).waitFor();
+  const headcount = page.locator('.reading dd').first();
+  await headcount.filter({ hasText: /^2$/ }).waitFor();
+  await page.locator('g[aria-label="Occupancy grid"] title')
+    .filter({ hasText: 'Cell (17, 29): 60 person-seconds' }).waitFor({ state: 'attached' });
+  await page.getByRole('region', { name: 'Room observations table' }).getByRole('cell', { name: '2' }).waitFor();
+  const roomPicker = page.getByRole('combobox', { name: 'Room', exact: true });
+  await roomPicker.selectOption(secondRoomId);
+  await page.getByText('No readings received for this room and source.').waitFor();
+  await roomPicker.selectOption(room.id);
+  await headcount.filter({ hasText: /^2$/ }).waitFor();
   await navigate(page, 'Alerts');
   await heading(page, 'Restricted lab').waitFor();
   await button(page, 'Acknowledge').click();
@@ -158,8 +175,8 @@ test('production dashboard works through real configuration, monitoring and acco
     source: 'isaacsim', captured_at: new Date(Date.now() - 70_000).toISOString(), recorded_at: now, present: 0,
     count: 0, duration_seconds: 60, event_type: 'reading' });
   await button(page, 'Refresh').click();
-  await page.getByText('Empty · Stale', { exact: true }).first().waitFor();
-  assert.equal(await page.locator('.reading dd').first().textContent(), '0');
+  await page.getByText('Stale', { exact: true }).waitFor();
+  assert.equal(await headcount.textContent(), '0');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 
@@ -178,6 +195,11 @@ test('production dashboard works through real configuration, monitoring and acco
   db.exec('DELETE FROM sessions');
   await button(page, 'Refresh').click();
   await page.getByText('Your session expired. Sign in to continue.').waitFor();
+  assert.ok(monitoringRequests.some(url => url.pathname === '/api/dashboard/heatmap' && url.searchParams.get('building_id') === building.id));
+  assert.ok(monitoringRequests.some(url => url.pathname === `/api/dashboard/history/${secondRoomId}`));
+  assert.ok(monitoringRequests.some(url => url.pathname === `/api/dashboard/history/${room.id}` && url.searchParams.get('source') === 'isaacsim'));
+  assert.ok(monitoringRequests.some(url => url.pathname === '/api/dashboard/alerts' && url.searchParams.get('source') === 'physical'));
+  assert.ok(monitoringRequests.every(url => url.pathname !== '/api/dashboard'));
   assert.deepEqual(issues, []);
 });
 

@@ -2,7 +2,7 @@ import {
   AlertsPatchRequestSchema, AlertsPatchResponseSchema, BuildingPatchRequestSchema,
   BuildingPatchResponseSchema, BuildingsResponseSchema, ClusterGetResponseSchema,
   ClusterPatchRequestSchema, ClusterPatchResponseSchema, ClusterPostRequestSchema,
-  ClusterPostResponseSchema, DashboardQuerySchema, DashboardResponseSchema,
+  ClusterPostResponseSchema,
   FloorPlanQuerySchema, FloorPlanResponseSchema, FloorPlanUploadResponseSchema,
   FloorPlanUploadSchema, LoginPostRequestSchema, LoginPostResponseSchema,
   LogoutPostRequestSchema, LogoutPostResponseSchema, RoomPatchRequestSchema,
@@ -13,7 +13,7 @@ import {
   BuildingHeatmapResponseSchema,
 } from '@ssd/contracts';
 import type {
-  BuildingPatchRequest, ClusterPostRequest, ClustersPatchRequest, DashboardQuery,
+  BuildingPatchRequest, ClusterPostRequest, ClustersPatchRequest,
   FloorPlanUpload, LoginPostRequest, RoomPatchRequest, RoomPostRequest, SetupPostRequest,
   RoomHistoryQuery, BuildingAlertsQuery,
   BuildingHeatmapQuery,
@@ -105,9 +105,18 @@ export function createApi(csrf: string | null = null, onSessionExpired?: () => v
     clusters: (buildingId: string, signal: AbortSignal) => json(buildingQuery('/clusters', buildingId), ClusterGetResponseSchema, { signal }),
     createCluster: (body: ClusterPostRequest) => send('/clusters', 'POST', ClusterPostRequestSchema, ClusterPostResponseSchema, body),
     saveCluster: (id: string, body: ClustersPatchRequest) => send(`/clusters/${encodeURIComponent(id)}`, 'PATCH', ClusterPatchRequestSchema, ClusterPatchResponseSchema, body),
-    dashboard: (params: DashboardQuery, signal: AbortSignal) => json(withQueryParams('/dashboard', validate(DashboardQuerySchema, params)), DashboardResponseSchema, { signal }),
-    roomHistory: (roomId: string,params: RoomHistoryQuery,signal: AbortSignal) => {const query = validate(RoomHistoryQuerySchema, params);return json(withQueryParams(`/dashboard/history/${encodeURIComponent(roomId)}`,{source: query.source,start: query.start,end: query.end,limit: String(query.limit),}),RoomHistoryResponseSchema,{ signal });},
-    buildingAlerts: (params: BuildingAlertsQuery,signal: AbortSignal) => {const query = validate(BuildingAlertsQuerySchema, params);return json(withQueryParams('/dashboard/alerts', {building_id: query.building_id,source: query.source,limit: String(query.limit),}),BuildingAlertsResponseSchema,{ signal });},
+    roomHistory: (roomId: string, params: RoomHistoryQuery, signal: AbortSignal) => {
+      const query = validate(RoomHistoryQuerySchema, params);
+      return json(withQueryParams(`/dashboard/history/${encodeURIComponent(roomId)}`, {
+        ...query, limit: String(query.limit),
+      }), RoomHistoryResponseSchema, { signal });
+    },
+    buildingAlerts: (params: BuildingAlertsQuery, signal: AbortSignal) => {
+      const query = validate(BuildingAlertsQuerySchema, params);
+      return json(withQueryParams('/dashboard/alerts', {
+        ...query, limit: String(query.limit),
+      }), BuildingAlertsResponseSchema, { signal });
+    },
     heatmap: (params: BuildingHeatmapQuery, signal: AbortSignal) => {
       const query = validate(BuildingHeatmapQuerySchema, params);
       // SQLite compares these bounds to the stored UTC timestamp text.
