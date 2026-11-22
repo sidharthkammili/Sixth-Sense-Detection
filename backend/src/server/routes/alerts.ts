@@ -8,21 +8,9 @@ import { AlertsPatchRequest, AlertsPatchResponse } from '@ssd/contracts';
 const router = Router();
 
 
-//TODO
+//TODO it is important to note that the current system tries to prevent duplicate alerts from being created and sent to the dashboard. With that being said, it means that if an alert for a specific room is created and not acknowledged, then the system will not create another alert until that first one is acknowledged. Even if the person leaves then comes back. Therefore, do we want the alerts to be more of an incident recording system where we keep track of open alerts and when the occupancy of a room goes to 0, the alert is considered closed(but not resolved), so we could generate another?
+// I think it's fine the way it is.
 
-/*
-Need to create a function to handle the size of sensors. To make sure that sensors can fit without a room.
-Also make sure that the sensor exists within a room
-Same with rooms, we need to make sure that the room exists within a building. and when we add dimensions to the room, we need to make sure
-that it will fit within the building. This would mean we need to pull all of the rooms and their dimensions and make sure that the new room will fit within the building.
-Clusters post, and patch, sensors patch
-*/
-
-//TODO our buildings and rooms will have min/max for x/y that will give us the dimensions of each of them.
-//TODO check that a sensor exists within a building., perhaps it's not necessasry to check if it's with a room
-//* how difficult would it be for the frontend to change the room a sensors is in? 
-//* check the parent room of the sensor to check if it exists within a room.
-//* if we drag a sensor to a new room, the frontend will need to update both the original parent and the new room at the same time.
 
 
 interface AlertRow {
@@ -30,6 +18,13 @@ interface AlertRow {
 };
 
 
+//The rooms patch endpoint is responsible for modifying whether a room is restricted or not. 
+//insertreading() in store handles the creation and checking for duplicate alerts.
+// The current behavior is to prevent duplicate alerts
+
+
+//* This patch endpoint allows a user to close an open alert, so ideally this will be called when a user sees the alert and clicks on it to acknowledge it.
+// All alerts will still show up on the alerts dashboard because they will still be part of the database
 router.patch('/alerts/:id', (req: Request<AlertsPatchRequest>, res: Response<AlertsPatchResponse>) => {
   requireValue(req.user, "Not authenticated", 403);
   const db = req.app.locals.db;
