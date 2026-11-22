@@ -73,6 +73,10 @@ export function openStore(directory: string) {
       height REAL NOT NULL
     );
 
+    CREATE INDEX IF NOT EXISTS
+      idx_rooms_building
+    ON rooms(building_id);
+
     -- Physical hardware clusters
     CREATE TABLE IF NOT EXISTS clusters (
       id TEXT PRIMARY KEY,
@@ -110,24 +114,24 @@ export function openStore(directory: string) {
     ON cluster_telemetry(cluster_id, captured_at);
 
     -- Normalized readings and derived events
-      CREATE TABLE IF NOT EXISTS readings (
-        id INTEGER PRIMARY KEY,
-        cluster_id TEXT REFERENCES clusters(id),
-        event_id TEXT NOT NULL,
-        room_id TEXT NOT NULL REFERENCES rooms(id),
-        sensor_id TEXT REFERENCES sensors(id),
-        source TEXT NOT NULL,
-        captured_at TEXT NOT NULL,
-        received_at TEXT NOT NULL,
-        present INTEGER NOT NULL,
-        count INTEGER,
-        confidence REAL,
-        lower_count INTEGER,
-        upper_count INTEGER,
-        positions TEXT NOT NULL DEFAULT '[]',
-        duration_seconds INTEGER NOT NULL DEFAULT 0,
-        event_type TEXT NOT NULL DEFAULT 'reading'
-      );
+    CREATE TABLE IF NOT EXISTS readings (
+      id INTEGER PRIMARY KEY,
+      cluster_id TEXT REFERENCES clusters(id),
+      event_id TEXT NOT NULL,
+      room_id TEXT NOT NULL REFERENCES rooms(id),
+      sensor_id TEXT REFERENCES sensors(id),
+      source TEXT NOT NULL,
+      captured_at TEXT NOT NULL,
+      received_at TEXT NOT NULL,
+      present INTEGER NOT NULL,
+      count INTEGER,
+      confidence REAL,
+      lower_count INTEGER,
+      upper_count INTEGER,
+      positions TEXT NOT NULL DEFAULT '[]',
+      duration_seconds INTEGER NOT NULL DEFAULT 0,
+      event_type TEXT NOT NULL DEFAULT 'reading'
+    );
 
     CREATE INDEX IF NOT EXISTS
       idx_readings_room_source_time
@@ -478,6 +482,17 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
 
   // Generate an alert if occupancy is detected in a
   // restricted room and the reading represents a new event.
+  
+  //* before adding an alert, query for an existing open alert
+  const openAlert = db.prepare(`
+    SELECT 1
+    FROM alerts
+    WHERE room_id = ?
+      AND source = ?
+      AND acknowledged_at IS NULL
+    LIMIT 1
+  `).get(r.room_id, r.source);
+
   if (
     isNewer &&
     room.restricted &&
@@ -486,7 +501,7 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
       !previous ||
       !previous.present ||
       r.event_type === 'entry'
-    )
+    ) && !openAlert // check for an open alert before adding a new one
   ) {
     db.prepare(`
       INSERT INTO alerts (

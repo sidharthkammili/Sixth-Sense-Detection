@@ -42,6 +42,11 @@ interface ClusterListRow {
     enabled: number; // SQLite INTEGER boolean
 }
 
+interface BuildingDimensions {
+    width: number,
+    length: number
+}
+
 /**
  * Verify that a room exists and the user has permission to manage
  * clusters in its building.
@@ -74,10 +79,35 @@ function getEditableRoom(db: DatabaseSync, roomId: string, userId: string) {
     return room;
 }
 
+function checkSensorPos(db: DatabaseSync, clusterId: string, sensor: ClusterSensorConfig){
+    // get building dimensions from table linked through clusters
+    const dimensions = db.prepare(`
+        SELECT
+            b.width,
+            b.length
+        FROM buildings as b
+        JOIN rooms as r
+            ON b.id = r.building_id
+        JOIN clusters as c
+            ON r.id = c.room_id
+        WHERE c.id = ?
+        `).get(clusterId) as BuildingDimensions | undefined;
+    
+    if(dimensions == undefined){
+        throw new Error("Buildings Table Dimensions Invalid");
+    }
+
+    if(sensor.x < -(dimensions.width/2) || sensor.x > (dimensions.width/2)){
+        throw new HttpError(409, "X Position of Sensor Outside Building");
+    }
+    if(sensor.y < -(dimensions.length/2) || sensor.y > (dimensions.length/2)){
+        throw new HttpError(409, "Y Position of Sensor Outside Building");
+    }
+}
+
 function syncSensors(db: DatabaseSync, clusterId: string, sensors: ClusterSensorConfig[]) {
     const desiredTypes = new Set(sensors.map(sensor => sensor.type));
 
-    //TODO Check sensors still fit in building
     const existingSensors = db.prepare(`
         SELECT id, type
         FROM sensors
@@ -88,11 +118,11 @@ function syncSensors(db: DatabaseSync, clusterId: string, sensors: ClusterSensor
         existingSensors,
         "No sensors found for cluster of id: " + clusterId,
         500
-    )
-
-    const existingTypes = new Set(
-        existingSensors.map(sensor => sensor.type)
     );
+
+    for(const sensor of sensors){
+        checkSensorPos(db, clusterId, sensor);
+    }
 
     const disableSensor = db.prepare(`
         UPDATE sensors
