@@ -550,7 +550,7 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
         source,
         detected_at,
         captured_at,
-        type
+        type,
         message
       ) VALUES (?, ?, ?, ?, ?, ?)
     `).run(
