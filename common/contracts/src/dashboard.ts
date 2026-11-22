@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BuildingSchema } from "./buildings.js";
-import { DataSourceSchema } from "./telemetry.js";
+import { DataSourceSchema, SensorReadingSchema } from "./telemetry.js";
 import { RoomSchema } from "./rooms.js";
 import { AlertSchema } from "./alerts.js";
 
@@ -78,6 +78,7 @@ export type BuildingHeatmapResponse = z.infer<
 export const ReadingHistorySchema = z.object({
   captured_at: z.iso.datetime(),
   count: z.number().int().nullable(),
+  positions: SensorReadingSchema.shape.positions,
 });
 
 export type ReadingHistory = z.infer<

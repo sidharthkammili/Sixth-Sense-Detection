@@ -66,13 +66,13 @@ test('synthetic normalized fixtures retain the age of readings, decoded position
   }
 
   const acknowledgement = w.db.prepare('SELECT acknowledged_at FROM alerts WHERE id=?');
-  for (const { source, captured_at, count, cell } of fixtures) {
+  for (const { source, captured_at, count, position, cell } of fixtures) {
     const historyResponse = await w.request(`/api/dashboard/history/${room.id}?source=${source}&start=${start}&end=${end}`);
     assert.equal(historyResponse.status, 200);
     const history = RoomHistoryResponseSchema.parse(historyResponse.body);
     assert.equal(history.room_id, room.id);
     assert.equal(history.source, source);
-    assert.deepEqual(history.history, [{ captured_at, count }]);
+    assert.deepEqual(history.history, [{ captured_at, count, positions: [position] }]);
     // The frontend determines staleness from these two timestamps.
     assert.ok(Math.floor((history.updated_at - Date.parse(history.history[0].captured_at)) / 1000) > 60);
     assert.ok(history.forecast.slots.every(slot => slot.expected === null));

@@ -15,6 +15,7 @@ import {DashboardResponse} from '@ssd/contracts';
 import { HttpError } from '../../types/errors/http-error.js';
 import { buildingFor, requireRole } from '../services/buildingFor.js';
 import { generateBuildingHeatmap } from '../services/generateHeatmap.js';
+import { parseReadingPositions } from '../services/readingPositions.js';
 
 
 
@@ -192,13 +193,21 @@ if (end) {
   params.push(end);
 }
 
-const history = db.prepare(`
-  SELECT captured_at, count
+const rows = db.prepare(`
+  SELECT captured_at, count, positions
   FROM readings
   WHERE ${conditions.join(' AND ')}
   ORDER BY captured_at DESC, id DESC
   LIMIT ?
-`).all(...params, limit).reverse() as unknown as ReadingHistory[];
+`).all(...params, limit).reverse() as unknown as (Pick<ReadingHistory, 'captured_at' | 'count'> & { positions: string })[];
+const history = rows.map(({ positions, ...reading }): ReadingHistory => {
+  try {
+    return { ...reading, positions: parseReadingPositions(positions) };
+  } catch {
+    // Older rows with invalid position data still provide timestamps and counts.
+    return { ...reading, positions: [] };
+  }
+});
 
   const parsedForecast = ForecastSchema.safeParse(
   forecast(history)

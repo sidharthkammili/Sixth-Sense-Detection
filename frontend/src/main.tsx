@@ -1,7 +1,7 @@
 import { StrictMode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, Bell, Building2, ChartNoAxesCombined, Grid3X3, LayoutDashboard, LogOut, Radar } from 'lucide-react';
+import { Activity, Bell, Building2, ChartNoAxesCombined, Grid3X3, LayoutDashboard, LogOut, MapPin, Radar } from 'lucide-react';
 import type { Building, DataSource, SessionResponse, SetupPostResponse } from '@ssd/contracts';
 import { createApi } from './api';
 import type { Api } from './api';
@@ -9,6 +9,7 @@ import { useRemote } from './remote';
 import { Feedback, Field, Notice, useAction } from './ui';
 import { Monitoring } from './monitoring';
 import { Heatmap } from './heatmap';
+import { Positions } from './positions';
 import { Spaces } from './spaces';
 import { Clusters } from './clusters';
 import './styles.css';
@@ -17,6 +18,7 @@ const publicApi = createApi();
 const pages = [
   { id: 'overview', title: 'Overview', icon: LayoutDashboard, subtitle: 'Live room occupancy and activity across your building.' },
   { id: 'heatmap', title: 'Heatmap', icon: Grid3X3, subtitle: 'Explore accumulated occupancy in one-meter cells across your building.' },
+  { id: 'positions', title: 'Positions', icon: MapPin, subtitle: 'See where the selected room’s latest reading placed people.' },
   { id: 'spaces', title: 'Building & rooms', icon: Building2, subtitle: 'Manage building dimensions, room boundaries and access restrictions.' },
   { id: 'clusters', title: 'Sensor clusters', icon: Radar, subtitle: 'Manage the sensor roster, mounting pose and coverage of each cluster.' },
   { id: 'alerts', title: 'Alerts', icon: Bell, subtitle: 'Review and acknowledge restricted-room occupancy alerts.' },
@@ -98,6 +100,8 @@ function Workspace({ api, session, onSignOut }: { api: Api; session: SetupPostRe
       pageContent = <Clusters building={building} api={api} />;
     } else if (page.id === 'heatmap') {
       pageContent = <Heatmap building={building} api={api} source={source} onSourceChange={setSource} />;
+    } else if (page.id === 'positions') {
+      pageContent = <Positions building={building} api={api} source={source} onSourceChange={setSource} />;
     } else {
       pageContent = <Monitoring building={building} api={api} page={page.id} source={source} onSourceChange={setSource} />;
     }
