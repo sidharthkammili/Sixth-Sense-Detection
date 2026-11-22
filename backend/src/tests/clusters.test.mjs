@@ -20,7 +20,8 @@ test('cluster responses retain parent room and sensor cluster identities through
 
 test('cluster edits preserve IDs, apply shared pose and move authorized rooms', async t => {
   const w = await workspace(t);
-  const first = await w.room(), second = await w.room({ name: 'Destination' });
+  const first = await w.room();
+  const second = await w.room({ name: 'Destination', x: 1, y: 0.1 });
   const created = await w.request('/api/clusters', 'POST', { cluster_identifier: 'roster-wire', room_id: first.id, sensors: [pose('thermal'), pose('husky')] });
   assert.equal(created.status, 201);
   const cluster = created.body, huskyId = cluster.sensors.find(s => s.type === 'husky').id;
@@ -33,12 +34,14 @@ test('cluster edits preserve IDs, apply shared pose and move authorized rooms', 
   r = await w.request(path, 'PATCH', { room_id: second.id, sensors: [config('thermal', 135), config('husky', 135)] });
   assert.equal(r.status, 200);
   assert.equal(r.body.room_id, second.id);
+  assert.equal(w.db.prepare('SELECT room_id FROM clusters WHERE id=?').get(cluster.id).room_id, second.id);
   assert.equal(r.body.sensors.find(s => s.type === 'husky').id, huskyId);
   assert.ok(r.body.sensors.every(sensor => sensor.rotation === 135 && sensor.z === 0.3 && sensor.pitch === 10));
   assert.ok(ClusterPatchResponseSchema.safeParse(r.body).success);
   // The merged backend intentionally supports room-only PATCH. Keep that policy.
   r = await w.request(path, 'PATCH', { room_id: first.id });
   assert.equal(r.status, 200);
+  assert.equal(w.db.prepare('SELECT room_id FROM clusters WHERE id=?').get(cluster.id).room_id, first.id);
   assert.equal(r.body.sensors.length, 2);
   assert.equal((await w.request(path, 'PATCH', { room_id: 'inaccessible' })).status, 404);
   assert.equal((await w.request(path, 'PATCH', { sensors: [config('unsupported')] })).status, 400);

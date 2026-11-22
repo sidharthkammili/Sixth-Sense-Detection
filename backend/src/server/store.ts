@@ -2,10 +2,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
-import type { User, SensorReading, Password } from '@ssd/contracts';
+import type { User, SensorReading, Password, Room } from '@ssd/contracts';
 import { type UUID } from 'node:crypto';
 import { type SeedData } from '../types/demo.js';
 import { HttpError } from '../types/errors/http-error.js';
+import { requireValue } from './services/requireValue.js';
 
 export const now = () => new Date().toISOString();
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -158,11 +159,12 @@ export function openStore(directory: string) {
   if (!db.prepare('PRAGMA table_info(sensors)').all().some(column => column.name === 'rotation')) {
     db.exec('ALTER TABLE sensors ADD COLUMN rotation REAL NOT NULL DEFAULT 0 CHECK(rotation >= 0 AND rotation < 360)');
   }
-  // Columns used by the cluster configuration API. Preserve existing rows.
+
   for (const [table, column, definition] of [
     ['clusters', 'credential_hash', 'TEXT'],
     ['clusters', 'enabled', 'INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))'],
     ['sensors', 'enabled', 'INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))'],
+    ['alerts', 'type', "TEXT NOT NULL DEFAULT 'restricted'"]
   ]) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some(item => item.name === column)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
@@ -372,7 +374,8 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
     SELECT *
     FROM rooms
     WHERE id = ?
-  `).get(r.room_id);
+  `).get(r.room_id) as unknown as Room | undefined;
+  requireValue(room, "Rooms table does not match room schema",)
 
   if (!room) {
     throw new HttpError(404, 'Room not found.');
@@ -484,12 +487,13 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
   // restricted room and the reading represents a new event.
   
   //* before adding an alert, query for an existing open alert
-  const openAlert = db.prepare(`
+  const openRestrictedAlert = db.prepare(`
     SELECT 1
     FROM alerts
     WHERE room_id = ?
       AND source = ?
       AND acknowledged_at IS NULL
+      AND type = 'restricted'
     LIMIT 1
   `).get(r.room_id, r.source);
 
@@ -501,7 +505,7 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
       !previous ||
       !previous.present ||
       r.event_type === 'entry'
-    ) && !openAlert // check for an open alert before adding a new one
+    ) && !openRestrictedAlert // check for an open alert before adding a new one
   ) {
     db.prepare(`
       INSERT INTO alerts (
@@ -510,6 +514,7 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
         source,
         detected_at,
         captured_at,
+        type,
         message
       ) VALUES (?, ?, ?, ?, ?, ?)
     `).run(
@@ -519,6 +524,43 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
       receivedAt,
       r.captured_at,
       'Occupancy detected in a restricted room'
+    );
+  }
+
+  const openCapacityAlert = db.prepare(`
+    SELECT 1
+    FROM alerts
+    WHERE room_id = ?
+      AND source = ?
+      AND acknowledged_at IS NULL
+      AND type = 'capacity'
+    LIMIT 1
+  `).get(r.room_id, r.source);
+
+  if (
+    isNewer &&
+    r.count &&
+    r.count > room.capacity &&
+    !openCapacityAlert // check for an open alert before adding a new one
+  ) {
+    db.prepare(`
+      INSERT INTO alerts (
+        id,
+        room_id,
+        source,
+        detected_at,
+        captured_at,
+        type
+        message
+      ) VALUES (?, ?, ?, ?, ?, ?)
+    `).run(
+      randomUUID(),
+      room.id,
+      r.source,
+      receivedAt,
+      r.captured_at,
+      'capacity',
+      'Occupancy detected greater than capacity of room'
     );
   }
 
