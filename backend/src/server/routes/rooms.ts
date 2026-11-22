@@ -349,10 +349,16 @@ router.patch('/rooms/:id', (req, res, next) => {
       values.push(b.length);
     }
 
-    if (b.height !== undefined &&
-        (!Number.isFinite(b.height) || b.height <= 0)) {
-      throw new HttpError(409, 'Room height must be positive.');
+    if (b.height !== undefined) {
+      if ((!Number.isFinite(b.height) || b.height <= 0)) {
+        throw new HttpError(409, 'Room height must be positive.');
+      }
+      updates.push('height = ?');
+      values.push(b.height);
     }
+    
+
+    
 
     if (updates.length === 0) {
       throw new HttpError(400, 'No fields provided to update.');
