@@ -476,6 +476,17 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
 
   // Generate an alert if occupancy is detected in a
   // restricted room and the reading represents a new event.
+  
+  //* before adding an alert, query for an existing open alert
+  const openAlert = db.prepare(`
+    SELECT 1
+    FROM alerts
+    WHERE room_id = ?
+      AND source = ?
+      AND acknowledged_at IS NULL
+    LIMIT 1
+  `).get(r.room_id, r.source);
+
   if (
     isNewer &&
     room.restricted &&
@@ -484,7 +495,7 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
       !previous ||
       !previous.present ||
       r.event_type === 'entry'
-    )
+    ) && !openAlert // check for an open alert before adding a new one
   ) {
     db.prepare(`
       INSERT INTO alerts (
