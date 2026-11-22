@@ -173,7 +173,71 @@ router.get('/dashboard/heatmap', (req, res) => {
 
   requireRole(building.role, ['owner', 'admin', 'viewer']);
 
-  const result = generateBuildingHeatmap(db, building, query);
+  const buildingDimensions = {width: building.width, length: building.length};
+
+  const start = new Date(query.start).toISOString();
+  const end = new Date(query.end).toISOString();
+
+  const rooms = db.prepare(`
+    SELECT
+      id,
+      x,
+      y,
+      width,
+      length
+    FROM rooms
+    WHERE building_id = ?
+  `).all(query.building_id) as {
+    id: string;
+    x: number;
+    y: number;
+    width: number;
+    length: number;
+  }[];
+
+  const readings = db.prepare(`
+    SELECT
+      readings.room_id,
+      readings.count,
+      readings.positions,
+      readings.duration_seconds
+    FROM readings
+    JOIN rooms ON rooms.id = readings.room_id
+    WHERE
+      rooms.building_id = ?
+      AND readings.source = ?
+      AND readings.captured_at >= ?
+      AND readings.captured_at < ?
+  `).all(
+    query.building_id,
+    query.source,
+    query.start,
+    query.end
+  ) as {
+    room_id: string;
+    count: number | null;
+    positions: string;
+    duration_seconds: number;
+  }[];
+
+  // generate heatmap needs building dimensions, room positions/dimensions, and readings
+
+  // Generate the occupancy heatmap.
+  const cells = generateBuildingHeatmap(
+    buildingDimensions,
+    rooms,
+    readings
+  );
+
+  const result = {
+    building_id: query.building_id,
+    ...buildingDimensions,
+    source: query.source,
+    start,
+    end,
+    cells,
+    updated_at: Date.now()
+  };
 
   const response = BuildingHeatmapResponseSchema.parse(result);
 
