@@ -516,13 +516,14 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
         captured_at,
         type,
         message
-      ) VALUES (?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(
       randomUUID(),
       room.id,
       r.source,
       receivedAt,
       r.captured_at,
+      'restricted',
       'Occupancy detected in a restricted room'
     );
   }
@@ -552,7 +553,7 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
         captured_at,
         type,
         message
-      ) VALUES (?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(
       randomUUID(),
       room.id,
