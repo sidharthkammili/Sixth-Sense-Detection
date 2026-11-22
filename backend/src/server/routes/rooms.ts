@@ -21,7 +21,6 @@ interface enrichedRoomRow extends Room {
     building_id: string;
     building_name: string;
     role: BuildingRole;
-    building_id: string;
 }
 
 interface SensorRow {

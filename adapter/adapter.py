@@ -241,12 +241,20 @@ def process_cluster_telemetry(payload: Dict[str, Any]):
     active_room = rooms[cluster.room_id]
     readings = payload.get("readings", {})
 
-    # Flatten thermal object from telemetry.mjs -> 768-element list expected by SensorCluster
+    # Flatten thermal object from telemetry.mjs -> 768-element list
     thermal_obj = readings.get("thermal")
     if isinstance(thermal_obj, dict) and "values" in thermal_obj:
         readings["thermal"] = thermal_obj["values"]
 
+    # Normalize mmWave range_m -> range if needed by ml_fusion.py
+    mmwave_obj = readings.get("mmwave")
+    if isinstance(mmwave_obj, dict) and "range_m" in mmwave_obj and "range" not in mmwave_obj:
+        mmwave_obj["range"] = mmwave_obj["range_m"]
+
+    # Expose thermal, mmwave, and husky at the top level for ml_fusion.py
     payload["readings"] = readings
+    payload.update(readings)
+
     cluster.update_telemetry(payload)
 
     with torch.no_grad():

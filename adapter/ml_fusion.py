@@ -377,7 +377,7 @@ def compute_multitask_loss(
 
 @torch.no_grad()
 def ml_update_room_state(
-    room: Room, model: MultiClusterRoomNet, prob_threshold: float = 0.65
+    room: Room, model: MultiClusterRoomNet, prob_threshold: float = 0.35
 ) -> Dict:
     """
     Run inference for a room and return unnormalized detections and intrusions
@@ -402,6 +402,8 @@ def ml_update_room_state(
     room.heatmap = (0.7 * new_heatmap) + (0.3 * room.heatmap)
 
     prob_tensor = outputs["occ_prob"].unsqueeze(1)
+    max_prob = float(prob_tensor.max().item())
+
     local_max = F.max_pool2d(prob_tensor, kernel_size=3, stride=1, padding=1)
     is_peak = (prob_tensor == local_max) & (prob_tensor >= prob_threshold)
     peak_y, peak_x = torch.where(is_peak[0, 0])
@@ -412,7 +414,6 @@ def ml_update_room_state(
     detected_humans = []
     ml_intrusions = []
     for gy, gx in zip(peak_y.tolist(), peak_x.tolist()):
-        # Convert centered grid cell to room-local meters, then shift to building-centered meters
         local_x = (gx + 0.5) * room.resolution - half_w_m
         local_y = (gy + 0.5) * room.resolution - half_h_m
         bldg_x = round(local_x + room.center_x, 3)
@@ -432,10 +433,19 @@ def ml_update_room_state(
                     }
                 )
 
-    raw_count = float(outputs["pred_count"][0].item())
+    # Gate density_map by prob_threshold so diffuse background noise does not inflate count
+    gated_density = outputs["density_map"][0] * (outputs["occ_prob"][0] >= prob_threshold).float()
+    gated_count = float(gated_density.sum().item())
+    discrete_count = max(len(detected_humans), int(round(gated_count))) if detected_humans else 0
+
+    print(
+        f"[ML Debug] room={room.name} max_prob={max_prob:.3f} "
+        f"peaks={len(detected_humans)} gated_count={gated_count:.2f}"
+    )
+
     return {
-        "predicted_occupancy_count": round(raw_count, 2),
-        "discrete_occupancy_count": max(len(detected_humans), int(round(raw_count))),
+        "predicted_occupancy_count": round(gated_count, 2),
+        "discrete_occupancy_count": discrete_count,
         "detected_humans_xy": detected_humans,
         "ml_intrusions": ml_intrusions,
     }
