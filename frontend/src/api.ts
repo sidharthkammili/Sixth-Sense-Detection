@@ -8,10 +8,12 @@ import {
   LogoutPostRequestSchema, LogoutPostResponseSchema, RoomPatchRequestSchema,
   RoomPatchResponseSchema, RoomPostRequestSchema, RoomPostResponseSchema,
   RoomResponseSchema, SessionResponseSchema, SetupPostRequestSchema, SetupPostResponseSchema,
+  RoomHistoryQuerySchema, RoomHistoryResponseSchema, BuildingAlertsQuerySchema, BuildingAlertsResponseSchema,
 } from '@ssd/contracts';
 import type {
   BuildingPatchRequest, ClusterPostRequest, ClustersPatchRequest, DashboardQuery,
   FloorPlanUpload, LoginPostRequest, RoomPatchRequest, RoomPostRequest, SetupPostRequest,
+  RoomHistoryQuery, RoomHistoryResponse, BuildingAlertsQuery, BuildingAlertsResponse,
 } from '@ssd/contracts';
 
 type Schema<T> = {

@@ -65,7 +65,7 @@ export const ClusterResponseSchema = ClusterSchema;
 //* router.post('/clusters', authenticate, (req, res, next)
 // request
     
-export type ClusterPostRequest = z.infer<typeof ClusterPostRequestSchema>;
+export type ClusterPostRequest = z.input<typeof ClusterPostRequestSchema>;
 
 // response
 export const ClusterPostResponseSchema = ClusterResponseSchema.extend({
@@ -78,7 +78,7 @@ export const ClusterParamsSchema = z.object({
     id: z.string()
 });
 
-export type ClusterParams = z.infer<typeof ClusterParamsSchema>;
+export type ClusterParams = z.input<typeof ClusterParamsSchema>;
 
 //* router.patch('/clusters/:id', authenticate, (req, res, next)
 //request
@@ -89,7 +89,7 @@ export const ClusterPatchRequestSchema = z.object({
   sensors: z.array(SensorRequestSchema).optional(),
 });
 
-export type ClustersPatchRequest = z.infer<typeof ClusterPatchRequestSchema>;
+export type ClustersPatchRequest = z.input<typeof ClusterPatchRequestSchema>;
 
 //response
 export const ClusterPatchResponseSchema = ClusterResponseSchema;
