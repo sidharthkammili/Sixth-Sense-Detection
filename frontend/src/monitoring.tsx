@@ -1,16 +1,13 @@
 import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Activity, Bell, Clock3, Layers3, RefreshCw, Users } from 'lucide-react';
-import { DataSourceSchema } from '@ssd/contracts';
-import type { Alert, Building, DashboardQuery, DashboardResponse, DashboardRoom, DataSource, Forecast, LatestReading } from '@ssd/contracts';
+import type { Alert, Building, DashboardResponse, DashboardRoom, DataSource, Forecast, LatestReading } from '@ssd/contracts';
 import type { Api } from './api';
 import { BuildingPlan } from './plan';
+import { MonitoringSource } from './monitoring-source';
 import { useRemote } from './remote';
 import { Feedback, Field, Notice, Panel, displayNumber, formatTime, percentage, useAction } from './ui';
 
-const sourceLabels = {
-  physical: 'Physical sensors', isaacsim: 'Isaac Sim', demo: 'Demo readings',
-} satisfies Record<DataSource, string>;
 const utcHour = (hour: number) => `${hour.toString().padStart(2, '0')}:00`;
 
 function readingLabel(reading: LatestReading | null) {
@@ -173,8 +170,10 @@ function ForecastPage({ snapshot, onRoom }: { snapshot: DashboardResponse; onRoo
   </Panel>;
 }
 
-export function Monitoring({ api, building, page }: { api: Api; building: Building; page: 'overview' | 'alerts' | 'forecast' }) {
-  const [source, setSource] = useState<DashboardQuery['source']>('physical');
+export function Monitoring({ api, building, page, source, onSourceChange }: {
+  api: Api; building: Building; page: 'overview' | 'alerts' | 'forecast';
+  source: DataSource; onSourceChange: (source: DataSource) => void;
+}) {
   const [requestedRoomId, setRequestedRoomId] = useState<string>();
   // Omitting room_id lets the dashboard endpoint choose the default room.
   const loadDashboard = useCallback((signal: AbortSignal) => api.dashboard({
@@ -202,9 +201,7 @@ export function Monitoring({ api, building, page }: { api: Api; building: Buildi
 
   return <div className="page-stack">
     <div className="monitor-toolbar">
-      <div><Field label="Monitoring source"><select value={source} onChange={event => setSource(DataSourceSchema.parse(event.target.value))}>
-        {Object.entries(sourceLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </select></Field>
+      <div><MonitoringSource source={source} onChange={onSourceChange} />
       <p>The API reports each monitoring feed separately.</p></div>
       <div className="monitor-refresh">
         {snapshot && <span>Updated {formatTime(snapshot.updated_at)}</span>}
