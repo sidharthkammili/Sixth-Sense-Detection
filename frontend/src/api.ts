@@ -108,7 +108,15 @@ export function createApi(csrf: string | null = null, onSessionExpired?: () => v
     dashboard: (params: DashboardQuery, signal: AbortSignal) => json(withQueryParams('/dashboard', validate(DashboardQuerySchema, params)), DashboardResponseSchema, { signal }),
     roomHistory: (roomId: string,params: RoomHistoryQuery,signal: AbortSignal) => {const query = validate(RoomHistoryQuerySchema, params);return json(withQueryParams(`/dashboard/history/${encodeURIComponent(roomId)}`,{source: query.source,start: query.start,end: query.end,limit: String(query.limit),}),RoomHistoryResponseSchema,{ signal });},
     buildingAlerts: (params: BuildingAlertsQuery,signal: AbortSignal) => {const query = validate(BuildingAlertsQuerySchema, params);return json(withQueryParams('/dashboard/alerts', {building_id: query.building_id,source: query.source,limit: String(query.limit),}),BuildingAlertsResponseSchema,{ signal });},
-    heatmap: (params: BuildingHeatmapQuery,signal: AbortSignal) => {const query = validate(BuildingHeatmapQuerySchema, params); return json(withQueryParams('/dashboard/heatmap', {building_id: query.building_id, source: query.source, start: query.start, end: query.end}),BuildingHeatmapResponseSchema,{ signal });},
+    heatmap: (params: BuildingHeatmapQuery, signal: AbortSignal) => {
+      const query = validate(BuildingHeatmapQuerySchema, params);
+      // SQLite compares these bounds to the stored UTC timestamp text.
+      return json(withQueryParams('/dashboard/heatmap', {
+        ...query,
+        start: new Date(query.start).toISOString(),
+        end: new Date(query.end).toISOString(),
+      }), BuildingHeatmapResponseSchema, { signal });
+    },
     acknowledge: (id: string) => send(`/alerts/${encodeURIComponent(id)}`, 'PATCH', AlertsPatchRequestSchema, AlertsPatchResponseSchema, {}),
     async floorPlan(buildingId: string, signal: AbortSignal) {
       const response = await request(buildingQuery('/floor-plan', buildingId), { signal });

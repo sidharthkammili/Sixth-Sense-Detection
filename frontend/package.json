@@ -8,6 +8,7 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:browser": "node --test scripts/browser-smoke.mjs",
+    "test:heatmap": "node --import tsx --test scripts/heatmap-smoke.mjs",
     "lint": "oxlint --react-plugin --deny correctness --deny react/hooks --ignore-pattern src/public/ src vite.config.ts"
   },
   "dependencies": {
