@@ -21,6 +21,7 @@ interface enrichedRoomRow extends Room {
     building_id: string;
     building_name: string;
     role: BuildingRole;
+    building_id: string;
 }
 
 interface SensorRow {
@@ -61,6 +62,7 @@ function roomFor(db: DatabaseSync, roomId: string, userId: string) {
     SELECT
       rooms.*,
       buildings.name AS building_name,
+      buildings.id AS building_id,
       user_buildings.role
     FROM rooms
     JOIN buildings
@@ -285,15 +287,9 @@ router.patch('/rooms/:id', (req, res, next) => {
     requireRole(room.role, ['owner', 'admin']);
 
     if (b.x !== undefined || b.y !== undefined || b.width !== undefined ||
-        b.length !== undefined || b.height !== undefined) {
+        b.length !== undefined) {
       const building = buildingFor(db, room.building_id, req.user.id);
-      requireValue(checkRoomFitsFloorplan(building, {
-        x: b.x ?? room.x,
-        y: b.y ?? room.y,
-        width: b.width ?? room.width,
-        length: b.length ?? room.length,
-        height: b.height ?? room.height,
-      }), 'Room dimensions must be positive and fit within the building.', 409);
+      requireValue(checkRoomFitsFloorplan(db, room, building.id), 'Room dimensions must be positive and fit within the building.', 409);
     }
     
     const updates: string[] = [];
