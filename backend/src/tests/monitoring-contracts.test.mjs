@@ -65,7 +65,7 @@ test('synthetic normalized fixtures retain the age of readings, decoded position
     });
   }
 
-  const acknowledgement = w.db.prepare('SELECT acknowledged_at FROM alerts WHERE id=?');
+  const storedAlert = w.db.prepare('SELECT type, message, acknowledged_at FROM alerts WHERE id=?');
   for (const { source, captured_at, count, position, cell } of fixtures) {
     const historyResponse = await w.request(`/api/dashboard/history/${room.id}?source=${source}&start=${start}&end=${end}`);
     assert.equal(historyResponse.status, 200);
@@ -98,14 +98,33 @@ test('synthetic normalized fixtures retain the age of readings, decoded position
     assert.equal(alert.room_name, room.name);
     assert.equal(alert.captured_at, captured_at);
     assert.equal(alert.acknowledged_at, null);
+    const stored = storedAlert.get(alert.id);
+    assert.equal(stored.type, 'restricted');
+    assert.equal(stored.message, 'Occupancy detected in a restricted room');
 
     const path = `/api/alerts/${alert.id}`;
     const acknowledged = await w.request(path, 'PATCH', {});
     assert.equal(acknowledged.status, 200);
     AlertsPatchResponseSchema.parse(acknowledged.body);
-    const at = acknowledgement.get(alert.id).acknowledged_at;
+    const at = storedAlert.get(alert.id).acknowledged_at;
     assert.ok(at);
     assert.equal((await w.request(path, 'PATCH', {})).status, 200);
-    assert.equal(acknowledgement.get(alert.id).acknowledged_at, at);
+    assert.equal(storedAlert.get(alert.id).acknowledged_at, at);
   }
+});
+
+test('a reading over room capacity stores the capacity alert type and message', async t => {
+  const w = await workspace(t);
+  const room = await w.room({ capacity: 1 });
+  const captured_at = '2025-01-01T12:00:00.000Z';
+  insertReading(w.db, {
+    event_id: randomUUID(), room_id: room.id, source: 'physical',
+    captured_at, recorded_at: captured_at, present: 1, count: 2, positions: [],
+  });
+
+  const alerts = w.db.prepare('SELECT type, message FROM alerts WHERE room_id=?').all(room.id);
+  assert.equal(alerts.length, 1);
+  const [alert] = alerts;
+  assert.equal(alert.type, 'capacity');
+  assert.equal(alert.message, 'Occupancy detected greater than capacity of room');
 });
