@@ -64,7 +64,6 @@ router.get('/dashboard', (req : Request, res : Response<DashboardResponse>) => {
     // Validate source query parameter
     requireValue(req.query.source && typeof req.query.source === 'string', 'Missing source query parameter.');
 
-    // TODO now we need to use building.role to determine if the user has permission to view the dashboard for this building. If not, return a 403 error.
     const building = buildingFor(db, req.query.building_id, req.user.id);
     requireRole(building.role, ['owner', 'admin']);
 
