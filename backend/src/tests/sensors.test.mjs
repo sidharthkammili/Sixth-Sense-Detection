@@ -37,12 +37,14 @@ test('sensor metadata and cluster moves update the same row and reject conflicti
   assert.equal(row.name, 'Renamed');
   assert.equal(row.type, 'husky');
   assert.equal(w.db.prepare('SELECT COUNT(*) AS n FROM sensors').get().n, 1);
-  const room = await w.room({ name: 'Destination' });
+  const room = await w.room({ name: 'Destination', x: 1, y: 0.1 });
   const target = await w.request('/api/clusters', 'POST', { cluster_identifier: 'destination', room_id: room.id, sensors: [pose('thermal')] });
+  assert.equal(target.status, 201);
   r = await w.request(path, 'PATCH', { cluster_id: target.body.id });
   assert.equal(r.status, 200);
   assert.equal(r.body.sensor.id, w.sensor.id);
   assert.equal(r.body.sensor.cluster_id, target.body.id);
+  assert.equal(w.db.prepare('SELECT cluster_id FROM sensors WHERE id=?').get(w.sensor.id).cluster_id, target.body.id);
   assert.equal((await w.request(path, 'PATCH', { type: 'thermal' })).status, 409);
   assert.equal((await w.request(path, 'PATCH', {})).status, 400);
   assert.equal((await w.request(path, 'PATCH', { id: w.sensor.id })).status, 400);
