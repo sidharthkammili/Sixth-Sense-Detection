@@ -253,25 +253,56 @@ def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
             t_grid = np.zeros((1, 24, 32), dtype=np.float32)
         thermal_list.append(t_grid)
 
-        # HuskyLens bounding boxes in normalized 320x240 image coordinates
+       # HuskyLens bounding boxes in normalized 320x240 image coordinates (thermal-gated)
         boxes = readings.get("husky", {}).get("boxes", []) if is_awake else []
         h_tensor = np.zeros((MAX_HUSKY_BOXES, 5), dtype=np.float32)
-        for i, b in enumerate(boxes[:MAX_HUSKY_BOXES]):
+        t_c_2d = t_arr.reshape(24, 32) if (len(t_flat) == 768 and is_awake) else None
+
+        valid_idx = 0
+        for b in boxes:
+            if valid_idx >= MAX_HUSKY_BOXES:
+                break
+
+            # Optional: drop non-person HuskyLens class IDs (15 = Person, 1 = custom learned ID)
+            box_id = b.get("id")
+            if box_id is not None and box_id not in (1, 15):
+                continue
+
             x = float(b.get("x", b.get("xCenter", 160.0))) / 320.0
             y = float(b.get("y", b.get("yCenter", 120.0))) / 240.0
             w = float(b.get("w", b.get("width", 0.0))) / 320.0
             h = float(b.get("h", b.get("height", 0.0))) / 240.0
-            h_tensor[i] = [x, y, w, h, 1.0]
+
+            # Thermal gate: project HuskyLens box center onto the 32x24 MLX90640 grid
+            if t_c_2d is not None:
+                angle_x = (x - 0.5) * c.husky_fov_h
+                angle_y = (y - 0.5) * c.husky_fov_v
+                tx = int(np.clip((angle_x / c.mlx_fov_h + 0.5) * 32, 0, 31))
+                ty = int(np.clip((angle_y / c.mlx_fov_v + 0.5) * 24, 0, 23))
+                patch = t_c_2d[max(0, ty - 2) : min(24, ty + 3), max(0, tx - 2) : min(32, tx + 3)]
+                if float(patch.max()) < 29.5:
+                    continue  # Cold object (chair/furniture) -> exclude from tensor
+
+            h_tensor[valid_idx] = [x, y, w, h, 1.0]
+            valid_idx += 1
+
         husky_list.append(h_tensor)
 
         # mmWave radar summary vector
         mm = readings.get("mmwave", {}) if is_awake else {}
-        r_val = float(mm.get("range_m", mm.get("range", 0.0))) / MAX_RADAR_RANGE_M
+        motion = bool(mm.get("motion", False))
+        raw_range = float(mm.get("range_m", mm.get("range", 0.0)))
+        raw_energy = float(mm.get("energy", 0.0))
+        if motion and raw_range <= 0.05:
+            raw_range = 2.5    # Nominal mid-room range when physical C4001 omits distance
+            raw_energy = max(raw_energy, 500.0)
+
+        r_val = raw_range / MAX_RADAR_RANGE_M
         m_vec = np.array(
             [
-                1.0 if mm.get("motion", False) else 0.0,
+                1.0 if motion else 0.0,
                 np.clip(r_val, 0.0, 1.0),
-                np.clip(float(mm.get("energy", 0.0)) / 1000.0, 0.0, 1.0),
+                np.clip(raw_energy / 1000.0, 0.0, 1.0),
                 np.clip(float(mm.get("targets", 0.0)) / MAX_RADAR_TARGETS, 0.0, 1.0),
             ],
             dtype=np.float32,
@@ -377,7 +408,7 @@ def compute_multitask_loss(
 
 @torch.no_grad()
 def ml_update_room_state(
-    room: Room, model: MultiClusterRoomNet, prob_threshold: float = 0.35
+    room: Room, model: MultiClusterRoomNet, prob_threshold: float = 0.11
 ) -> Dict:
     """
     Run inference for a room and return unnormalized detections and intrusions
@@ -386,6 +417,16 @@ def ml_update_room_state(
     model.eval()
     device = next(model.parameters()).device
     batch = extract_room_tensors(room)
+
+    t_raw_c = batch["thermal"] * 20.0 + 20.0
+    h_count = int((batch["husky"][..., 4] > 0).sum().item())
+    # print(
+    #     f"[Tensor Debug] awake={batch['awake_mask'][0].tolist()} | "
+    #     f"thermal_max={t_raw_c.max().item():.1f}C | "
+    #     f"husky_boxes={h_count} | "
+    #     f"mmwave={batch['mmwave'][0].tolist()} | "
+    #     f"pose_xy_m={(batch['pose'][0, :, 0:2] * 10.0).tolist()}"
+    # )
 
     outputs = model(
         thermal=batch["thermal"].to(device),
@@ -438,10 +479,45 @@ def ml_update_room_state(
     gated_count = float(gated_density.sum().item())
     discrete_count = max(len(detected_humans), int(round(gated_count))) if detected_humans else 0
 
-    print(
-        f"[ML Debug] room={room.name} max_prob={max_prob:.3f} "
-        f"peaks={len(detected_humans)} gated_count={gated_count:.2f}"
-    )
+    # print(
+    #     f"[ML Debug] room={room.name} max_prob={max_prob:.3f} "
+    #     f"peaks={len(detected_humans)} gated_count={gated_count:.2f}"
+    # )
+
+    #Fallback
+    # 1. Build thermal-gated HuskyLens projections (already filtered in extract_room_tensors)
+    c = next((cl for cl in room.clusters.values() if cl.awake), None)
+    husky_humans = []
+    if c is not None:
+        h_boxes_tensor = batch["husky"][0, 0]  # [x_norm, y_norm, w, h, valid]
+        for i in range(h_boxes_tensor.shape[0]):
+            if h_boxes_tensor[i, 4] > 0:
+                x_norm = float(h_boxes_tensor[i, 0].item())
+                angle_offset_deg = (0.5 - x_norm) * c.husky_fov_h
+                ray_rad = math.radians(c.yaw_deg + angle_offset_deg)
+                px = round(c.x_offset + 2.5 * math.cos(ray_rad), 3)
+                py = round(c.y_offset + 2.5 * math.sin(ray_rad), 3)
+                husky_humans.append({"x": px, "y": py, "confidence": round(max_prob, 3)})
+
+    # Use HuskyLens detections whenever they see more warm people than ML peaks
+    if len(husky_humans) > len(detected_humans):
+        detected_humans = husky_humans
+
+    # 2. Still-person thermal fallback (when mmWave motion=False and HuskyLens drops the box)
+    if not detected_humans and c is not None:
+        t_grid_c = (batch["thermal"][0, 0, 0].cpu().numpy() * 20.0) + 20.0
+        ambient_c = float(np.median(t_grid_c))
+        if float(t_grid_c.max()) >= max(30.5, ambient_c + 4.5):
+            # Project toward the hottest thermal pixel
+            peak_idx = int(np.argmax(t_grid_c))
+            ty, tx = divmod(peak_idx, 32)
+            angle_offset_deg = (0.5 - (tx + 0.5) / 32.0) * c.mlx_fov_h
+            ray_rad = math.radians(c.yaw_deg + angle_offset_deg)
+            px = round(c.x_offset + 2.5 * math.cos(ray_rad), 3)
+            py = round(c.y_offset + 2.5 * math.sin(ray_rad), 3)
+            detected_humans.append({"x": px, "y": py, "confidence": round(max_prob, 3)})
+
+    discrete_count = max(len(detected_humans), int(round(gated_count))) if detected_humans else 0
 
     return {
         "predicted_occupancy_count": round(gated_count, 2),
