@@ -8,7 +8,7 @@ export const RoomSchema = z.object({
     y: z.number(),
     width: z.number(),
     length: z.number(),
-    height: z.number(),
+    height: z.number(), //make this positive if we ever use zod schema validation for rooms
     capacity: z.number().int().min(1).max(100_000),
     restricted: z.boolean()
 })
@@ -17,11 +17,11 @@ export type Room = z.infer<typeof RoomSchema>;
 
 export const RoomPostRequestSchema = RoomSchema.extend({building_id: z.uuid()}).omit({id: true})
 
-export type RoomPostRequest = z.infer<typeof RoomPostRequestSchema>;
+export type RoomPostRequest = z.input<typeof RoomPostRequestSchema>;
 
 export const RoomPatchRequestSchema = RoomSchema.omit({id: true}).partial();
 
-export type RoomPatchRequest = z.infer<typeof RoomPatchRequestSchema>;
+export type RoomPatchRequest = z.input<typeof RoomPatchRequestSchema>;
 
 const RoomWithSensorsSchema = RoomSchema.extend({ building_id: z.uuid(), sensors: z.array(SensorSchema) });
 

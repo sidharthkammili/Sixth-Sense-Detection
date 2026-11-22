@@ -20,7 +20,7 @@ export const AlertsPatchRequestSchema = z.object({
     //alerts request has no attributes
 });
 
-export type AlertsPatchRequest = z.infer<typeof AlertsPatchRequestSchema>;
+export type AlertsPatchRequest = z.input<typeof AlertsPatchRequestSchema>;
 
 //response
 export const AlertsPatchResponseSchema = z.object({

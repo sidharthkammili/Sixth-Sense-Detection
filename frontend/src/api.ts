@@ -2,16 +2,21 @@ import {
   AlertsPatchRequestSchema, AlertsPatchResponseSchema, BuildingPatchRequestSchema,
   BuildingPatchResponseSchema, BuildingsResponseSchema, ClusterGetResponseSchema,
   ClusterPatchRequestSchema, ClusterPatchResponseSchema, ClusterPostRequestSchema,
-  ClusterPostResponseSchema, DashboardQuerySchema, DashboardResponseSchema,
+  ClusterPostResponseSchema,
   FloorPlanQuerySchema, FloorPlanResponseSchema, FloorPlanUploadResponseSchema,
   FloorPlanUploadSchema, LoginPostRequestSchema, LoginPostResponseSchema,
   LogoutPostRequestSchema, LogoutPostResponseSchema, RoomPatchRequestSchema,
   RoomPatchResponseSchema, RoomPostRequestSchema, RoomPostResponseSchema,
   RoomResponseSchema, SessionResponseSchema, SetupPostRequestSchema, SetupPostResponseSchema,
+  RoomHistoryQuerySchema, RoomHistoryResponseSchema, BuildingAlertsQuerySchema, BuildingAlertsResponseSchema,
+  BuildingHeatmapQuerySchema,
+  BuildingHeatmapResponseSchema,
 } from '@ssd/contracts';
 import type {
-  BuildingPatchRequest, ClusterPostRequest, ClustersPatchRequest, DashboardQuery,
+  BuildingPatchRequest, ClusterPostRequest, ClustersPatchRequest,
   FloorPlanUpload, LoginPostRequest, RoomPatchRequest, RoomPostRequest, SetupPostRequest,
+  RoomHistoryQuery, BuildingAlertsQuery,
+  BuildingHeatmapQuery,
 } from '@ssd/contracts';
 
 type Schema<T> = {
@@ -100,7 +105,27 @@ export function createApi(csrf: string | null = null, onSessionExpired?: () => v
     clusters: (buildingId: string, signal: AbortSignal) => json(buildingQuery('/clusters', buildingId), ClusterGetResponseSchema, { signal }),
     createCluster: (body: ClusterPostRequest) => send('/clusters', 'POST', ClusterPostRequestSchema, ClusterPostResponseSchema, body),
     saveCluster: (id: string, body: ClustersPatchRequest) => send(`/clusters/${encodeURIComponent(id)}`, 'PATCH', ClusterPatchRequestSchema, ClusterPatchResponseSchema, body),
-    dashboard: (params: DashboardQuery, signal: AbortSignal) => json(withQueryParams('/dashboard', validate(DashboardQuerySchema, params)), DashboardResponseSchema, { signal }),
+    roomHistory: (roomId: string, params: RoomHistoryQuery, signal: AbortSignal) => {
+      const query = validate(RoomHistoryQuerySchema, params);
+      return json(withQueryParams(`/dashboard/history/${encodeURIComponent(roomId)}`, {
+        ...query, limit: String(query.limit),
+      }), RoomHistoryResponseSchema, { signal });
+    },
+    buildingAlerts: (params: BuildingAlertsQuery, signal: AbortSignal) => {
+      const query = validate(BuildingAlertsQuerySchema, params);
+      return json(withQueryParams('/dashboard/alerts', {
+        ...query, limit: String(query.limit),
+      }), BuildingAlertsResponseSchema, { signal });
+    },
+    heatmap: (params: BuildingHeatmapQuery, signal: AbortSignal) => {
+      const query = validate(BuildingHeatmapQuerySchema, params);
+      // SQLite compares these bounds to the stored UTC timestamp text.
+      return json(withQueryParams('/dashboard/heatmap', {
+        ...query,
+        start: new Date(query.start).toISOString(),
+        end: new Date(query.end).toISOString(),
+      }), BuildingHeatmapResponseSchema, { signal });
+    },
     acknowledge: (id: string) => send(`/alerts/${encodeURIComponent(id)}`, 'PATCH', AlertsPatchRequestSchema, AlertsPatchResponseSchema, {}),
     async floorPlan(buildingId: string, signal: AbortSignal) {
       const response = await request(buildingQuery('/floor-plan', buildingId), { signal });
