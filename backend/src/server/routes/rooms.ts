@@ -287,13 +287,7 @@ router.patch('/rooms/:id', (req, res, next) => {
     if (b.x !== undefined || b.y !== undefined || b.width !== undefined ||
         b.length !== undefined || b.height !== undefined) {
       const building = buildingFor(db, room.building_id, req.user.id);
-      requireValue(checkRoomFitsFloorplan(building, {
-        x: b.x ?? room.x,
-        y: b.y ?? room.y,
-        width: b.width ?? room.width,
-        length: b.length ?? room.length,
-        height: b.height ?? room.height,
-      }), 'Room dimensions must be positive and fit within the building.', 409);
+      requireValue(checkRoomFitsFloorplan(db, room, building.id), 'Room dimensions must be positive and fit within the building.', 409);
     }
     
     const updates: string[] = [];
