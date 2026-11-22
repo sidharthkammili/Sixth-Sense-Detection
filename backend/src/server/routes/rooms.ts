@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
-
+// should proably try to use zod for validation, but for now, just use requireValue and throw errors
 const router = Router();
 
 //Typescript imports
@@ -13,6 +13,10 @@ import { userInfo } from 'node:os';
 import { buildingFor, requireRole } from '../services/buildingFor.js';
 import { HttpError } from '../../types/errors/http-error.js';
 import { parse } from 'node:path';
+
+
+//*Important to note that rooms.ts does not handle rooms with heights non-positive heights
+// For a room like a basement, it will not be happy with a height of 0 or negative, and will throw an error.
 
 
 // Room is defined as having all values from the room table
@@ -227,6 +231,8 @@ router.post('/rooms', (req, res, next) => {
 
     requireValue(checkRoomGeometryConflict(db, geometry, b.building_id), "Room dimensions conflict with existing room", 409);
     
+    requireValue(b.height > 0, "Room height must be positive", 409); // check that the room's height is positive
+
     requireRole(building.role, ['owner', 'admin']);
 
     const id = randomUUID();
@@ -343,9 +349,9 @@ router.patch('/rooms/:id', (req, res, next) => {
       values.push(b.length);
     }
 
-    if (b.height !== undefined) {
-      updates.push('height = ?');
-      values.push(b.height);
+    if (b.height !== undefined &&
+        (!Number.isFinite(b.height) || b.height <= 0)) {
+      throw new HttpError(409, 'Room height must be positive.');
     }
 
     if (updates.length === 0) {
