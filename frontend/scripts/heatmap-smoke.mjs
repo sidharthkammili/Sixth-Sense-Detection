@@ -21,7 +21,7 @@ async function heatmapFixture(t, end = Date.now()) {
     });
   }
   addReading('physical', 10, 3, []); // Person-seconds are split between (0, 0) and (1, 0).
-  addReading('physical', 15, 5, [[-1, 0]]);
+  addReading('physical', 15, 5, [[-1, 0], { x: .5, y: 1 }]);
   addReading('physical', 20, 10, [[0, 0]]);
   addReading('physical', 120, 12, [[1, 1]]);
   addReading('isaacsim', 20, 8, [[0, 0]]);
@@ -72,18 +72,22 @@ test('heatmap helper sends UTC bounds and returns raw dimensions, indices and oc
 });
 
 test('heatmap aligns with rooms, follows source and time range, and handles missing or stale responses', { timeout: 60_000 }, async t => {
-  const w = await heatmapFixture(t);
+  const fixtureEnd = Date.now();
+  const w = await heatmapFixture(t, fixtureEnd);
   assert.equal((await w.request('/api/dashboard')).status, 404);
   const browser = await chromium.launch(process.env.SSD_CHROME_EXECUTABLE
     ? { executablePath: process.env.SSD_CHROME_EXECUTABLE } : { channel: 'chrome' });
   t.after(() => browser.close());
-  const page = await browser.newPage({ baseURL: w.base, viewport: { width: 1440, height: 900 } });
+  const page = await browser.newPage({ baseURL: w.base, viewport: { width: 1440, height: 900 }, timezoneId: 'Asia/Kolkata' });
   const requestedQueries = [];
+  const historyQueries = [];
   const retiredRequests = [];
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('request', request => {
-    if (new URL(request.url()).pathname === '/api/dashboard') retiredRequests.push(request.url());
+    const url = new URL(request.url());
+    if (url.pathname === '/api/dashboard') retiredRequests.push(request.url());
+    if (url.pathname.startsWith('/api/dashboard/history/')) historyQueries.push(url);
   });
 
   let responseMode = 'normal';
@@ -126,20 +130,20 @@ test('heatmap aligns with rooms, follows source and time range, and handles miss
   });
   const source = page.getByLabel('Monitoring source');
   const range = page.getByLabel('Time range');
+  const scale = page.getByRole('group', { name: 'Occupancy color scale' });
+  const scaleMax = maximum => scale.getByText(`${maximum.toLocaleString()} person-seconds`, { exact: true });
   const bottomLeft = cell(0, 0, 1.5);
   const topRight = cell(2, 2, 12);
   await topRight.waitFor();
-  assert.equal(await range.inputValue(), '24');
+  assert.equal(await range.inputValue(), '1440');
   const firstQuery = requestedQueries[0];
   assert.equal(firstQuery.get('building_id'), w.building.id);
   assert.equal(firstQuery.get('source'), 'physical');
   assert.equal(Date.parse(firstQuery.get('end')) - Date.parse(firstQuery.get('start')), 86_400_000);
   assert.deepEqual(await page.locator('time').evaluateAll(nodes => nodes.map(node => node.dateTime)),
     [firstQuery.get('start'), firstQuery.get('end')]);
-  assert.equal(new Set(heatmapPalette).size, 11);
-  assert.deepEqual(await page.getByRole('list', { name: 'Occupancy color scale' }).getByRole('listitem').allTextContents(),
-    ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10+']);
-  for (const [x, y, occupancy, paletteIndex] of [[2, 0, 0, 0], [0, 0, 1.5, 1], [0, 1, 5, 5], [1, 1, 10, 10], [2, 2, 12, 10]]) {
+  await scaleMax(8640).waitFor();
+  for (const [x, y, occupancy, paletteIndex] of [[2, 0, 0, 0], [0, 0, 1.5, 1], [0, 1, 5, 1], [1, 1, 10, 1], [2, 2, 12, 1]]) {
     assert.equal(await cell(x, y, occupancy).getAttribute('fill'), heatmapPalette[paletteIndex]);
   }
   const bounds = rect => Promise.all(['x', 'y', 'width', 'height'].map(attr => rect.getAttribute(attr))).then(values => values.map(Number));
@@ -174,7 +178,48 @@ test('heatmap aligns with rooms, follows source and time range, and handles miss
   }
   assert.notEqual(cellWidths[0], cellWidths[1]);
 
-  await range.selectOption('1');
+  const heatmapViewBox = await svg.getAttribute('viewBox');
+  for (const [label, minutes] of [['Last 1 minute', 1], ['Last 5 minutes', 5], ['Last 30 minutes', 30]]) {
+    await range.selectOption({ label });
+    await scaleMax(minutes * 6).waitFor();
+    const query = requestedQueries.at(-1);
+    assert.equal(Date.parse(query.get('end')) - Date.parse(query.get('start')), minutes * 60_000);
+  }
+
+  const customStart = Math.floor((fixtureEnd - 20 * 60_000) / 60_000) * 60_000;
+  const customEnd = customStart + 60_000;
+  const localFields = await page.evaluate(timestamps => timestamps.map(timestamp => {
+    const date = new Date(timestamp);
+    return new Date(timestamp - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  }), [customStart, customEnd]);
+  await range.selectOption({ label: 'Custom range' });
+  const startField = page.getByLabel('Start date and time');
+  const endField = page.getByLabel('End date and time');
+  const apply = page.getByRole('button', { name: 'Apply range' });
+  const beforeCustom = requestedQueries.length;
+  await startField.fill(localFields[1]);
+  await endField.fill(localFields[0]);
+  await apply.click();
+  await page.getByRole('alert').filter({ hasText: 'Enter a start date and time before the end.' }).waitFor();
+  assert.equal(requestedQueries.length, beforeCustom);
+  await startField.fill(localFields[0]);
+  await endField.fill(localFields[1]);
+  await apply.click();
+  await scaleMax(10).waitFor();
+  const customQuery = requestedQueries.at(-1);
+  assert.equal(customQuery.get('start'), new Date(customStart).toISOString());
+  assert.equal(customQuery.get('end'), new Date(customEnd).toISOString());
+  assert.equal(await cell(1, 1, 10).getAttribute('fill'), heatmapPalette.at(-1));
+  await source.selectOption('isaacsim');
+  await scaleMax(8).waitFor();
+  const refreshed = page.waitForRequest(request => new URL(request.url()).pathname === '/api/dashboard/heatmap');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  const refreshQuery = new URL((await refreshed).url()).searchParams;
+  assert.equal(refreshQuery.get('start'), customQuery.get('start'));
+  assert.equal(refreshQuery.get('end'), customQuery.get('end'));
+
+  await source.selectOption('physical');
+  await range.selectOption({ label: 'Last 1 hour' });
   await cell(2, 2, 0).waitFor();
   const hourQuery = requestedQueries.at(-1);
   assert.equal(Date.parse(hourQuery.get('end')) - Date.parse(hourQuery.get('start')), 3_600_000);
@@ -208,6 +253,34 @@ test('heatmap aligns with rooms, follows source and time range, and handles miss
   await page.getByRole('button', { name: 'Try again' }).click();
   await page.getByText('Heatmap data is unavailable for this source and time range.').waitFor();
   assert.equal(await grid.count(), 0);
+
+  await page.getByRole('link', { name: 'Positions' }).click();
+  const positionsMap = page.getByRole('img', { name: 'Top-down positions map' });
+  await positionsMap.waitFor();
+  assert.equal(await positionsMap.getAttribute('viewBox'), heatmapViewBox);
+  assert.equal(await positionsMap.locator('g[aria-label="Occupancy grid"]').count(), 0);
+  const roomPicker = page.getByLabel('Room', { exact: true });
+  await roomPicker.selectOption({ label: 'North room' });
+  await source.selectOption('physical');
+  const markers = positionsMap.locator('g[aria-label="Recorded positions"] circle');
+  await markers.first().waitFor();
+  assert.deepEqual(await markers.evaluateAll(nodes => nodes.map(node => [
+    Number(node.getAttribute('cx')), Number(node.getAttribute('cy')),
+  ])), [[-1, 0], [.5, -1]]);
+  assert.equal(historyQueries.at(-1).pathname, `/api/dashboard/history/${await roomPicker.inputValue()}`);
+  assert.equal(historyQueries.at(-1).searchParams.get('limit'), '1');
+  assert.equal(historyQueries.at(-1).searchParams.get('source'), 'physical');
+
+  await source.selectOption('isaacsim');
+  await markers.filter({ hasText: '(0, 0) m' }).waitFor();
+  assert.equal(await markers.count(), 1);
+  await source.selectOption('demo');
+  await page.getByText('No readings received for this room and source.').waitFor();
+  assert.equal(await markers.count(), 0);
+  await source.selectOption('physical');
+  await roomPicker.selectOption({ label: 'Fixture room' });
+  await page.getByText('No positions were recorded.', { exact: false }).waitFor();
+  assert.equal(await markers.count(), 0);
   assert.deepEqual(retiredRequests, []);
   assert.deepEqual(errors, []);
 });

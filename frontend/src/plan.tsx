@@ -1,4 +1,4 @@
-import type { Building, BuildingHeatmapResponse, ClusterSensorConfig, Room, Sensor } from '@ssd/contracts';
+import type { Building, BuildingHeatmapResponse, ClusterSensorConfig, ReadingHistory, Room, Sensor } from '@ssd/contracts';
 
 export const sensorSpecs = {
   mmwave: { name: 'C4001 presence', range: 2.4, fov: 180, color: '#42b8a5' },
@@ -22,9 +22,9 @@ export const heatmapPalette = [
   '#ed6a35', '#de4f39', '#cf3743', '#be2350', '#a91655',
 ] as const;
 
-type HeatmapGridData = Pick<BuildingHeatmapResponse, 'width' | 'length' | 'cells'>;
+type HeatmapGridData = Pick<BuildingHeatmapResponse, 'width' | 'length' | 'cells'> & { scaleMax: number };
 
-function HeatmapGrid({ width, length, cells }: HeatmapGridData) {
+function HeatmapGrid({ width, length, cells, scaleMax }: HeatmapGridData) {
   return <g aria-label="Occupancy grid" fillOpacity=".68" stroke="#102334" strokeOpacity=".22" strokeWidth=".45">
     {cells.map(({ x, y, occupancy }) => {
       const cellWidth = Math.min(1, width - x);
@@ -34,7 +34,7 @@ function HeatmapGrid({ width, length, cells }: HeatmapGridData) {
       // Indices start at the lower-left corner. SVG rects start at the top edge.
       const worldX = -width / 2 + x;
       const worldY = -length / 2 + y;
-      const colorIndex = Math.min(10, Math.floor(occupancy));
+      const colorIndex = Math.ceil((occupancy / scaleMax) * (heatmapPalette.length - 1));
       return <rect key={`${x},${y}`} x={worldX} y={toSvgY(worldY + cellLength)}
         width={cellWidth} height={cellLength} fill={heatmapPalette[colorIndex]} vectorEffect="non-scaling-stroke">
         <title>{`Cell (${x}, ${y}): ${occupancy} person-seconds`}</title>
@@ -43,16 +43,18 @@ function HeatmapGrid({ width, length, cells }: HeatmapGridData) {
   </g>;
 }
 
-export function BuildingPlan({ building, rooms, selectedRoomId, occupiedFractionByRoom, coverage = [], heatmap }: {
+export function BuildingPlan({ building, rooms, selectedRoomId, occupiedFractionByRoom, coverage = [], heatmap, positions }: {
   building: Building; rooms: Room[]; selectedRoomId?: string;
   occupiedFractionByRoom?: ReadonlyMap<string, number | null>;
   coverage?: ClusterSensorConfig[];
   heatmap?: HeatmapGridData;
+  positions?: ReadingHistory['positions'];
 }) {
-  const width = heatmap?.width ?? Math.max(1, building.width);
-  const length = heatmap?.length ?? Math.max(1, building.length);
+  const width = heatmap?.width ?? (building.width > 0 ? building.width : 1);
+  const length = heatmap?.length ?? (building.length > 0 ? building.length : 1);
   const mapLabel = heatmap ? 'Top-down occupancy heatmap'
-    : occupiedFractionByRoom ? 'Top-down room activity map' : 'Top-down centered building plan';
+    : positions ? 'Top-down positions map'
+      : occupiedFractionByRoom ? 'Top-down room activity map' : 'Top-down centered building plan';
   const drawableRooms = rooms.filter(room => room.width > 0 && room.length > 0);
   const margin = Math.max(width, length) * 0.06;
   const minX = Math.min(-width / 2, ...drawableRooms.map(room => room.x - room.width / 2),
@@ -112,6 +114,12 @@ export function BuildingPlan({ building, rooms, selectedRoomId, occupiedFraction
       })}
       {coverage[0] && <circle cx={coverage[0].x} cy={toSvgY(coverage[0].y)} r={labelSize * 0.32} fill="#f1f8ff" />}
       <circle cx="0" cy="0" r={labelSize * 0.13} fill="#c2d8e8" pointerEvents={heatmap ? 'none' : undefined} />
+      {positions && <g aria-label="Recorded positions" fill="#63f0ce" stroke="#102334" strokeWidth="1.5">
+        {positions.map(([x, y], index) => <circle key={index} cx={x} cy={toSvgY(y)} r={labelSize * 0.34}
+          vectorEffect="non-scaling-stroke">
+          <title>{`(${x}, ${y}) m`}</title>
+        </circle>)}
+      </g>}
     </svg>
     <div className="plan-caption"><span>Building center (0, 0)</span><span>+x right · +y up · meters</span></div>
   </div>;

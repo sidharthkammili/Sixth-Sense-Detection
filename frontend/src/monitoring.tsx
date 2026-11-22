@@ -18,7 +18,7 @@ function Metric({ label, value, description, icon: Icon }: {
   </div>;
 }
 
-function RoomPicker({ rooms, selected, onChange }: {
+export function RoomPicker({ rooms, selected, onChange }: {
   rooms: Room[]; selected: string; onChange: (id: string) => void;
 }) {
   return <Field label="Room"><select aria-label="Room" value={selected} onChange={event => onChange(event.target.value)}>
