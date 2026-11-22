@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { insertReading, now } from '../store.js';
-import { requireValue } from '../services/requireValue.mjs';
 
 const router = Router();
 router.post('/demo/step', (req, res) => {
