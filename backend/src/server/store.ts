@@ -73,6 +73,10 @@ export function openStore(directory: string) {
       height REAL NOT NULL
     );
 
+    CREATE INDEX IF NOT EXISTS
+      idx_rooms_building
+    ON rooms(building_id);
+
     -- Physical hardware clusters
     CREATE TABLE IF NOT EXISTS clusters (
       id TEXT PRIMARY KEY,
@@ -110,24 +114,24 @@ export function openStore(directory: string) {
     ON cluster_telemetry(cluster_id, captured_at);
 
     -- Normalized readings and derived events
-      CREATE TABLE IF NOT EXISTS readings (
-        id INTEGER PRIMARY KEY,
-        cluster_id TEXT REFERENCES clusters(id),
-        event_id TEXT NOT NULL,
-        room_id TEXT NOT NULL REFERENCES rooms(id),
-        sensor_id TEXT REFERENCES sensors(id),
-        source TEXT NOT NULL,
-        captured_at TEXT NOT NULL,
-        received_at TEXT NOT NULL,
-        present INTEGER NOT NULL,
-        count INTEGER,
-        confidence REAL,
-        lower_count INTEGER,
-        upper_count INTEGER,
-        positions TEXT NOT NULL DEFAULT '[]',
-        duration_seconds INTEGER NOT NULL DEFAULT 0,
-        event_type TEXT NOT NULL DEFAULT 'reading'
-      );
+    CREATE TABLE IF NOT EXISTS readings (
+      id INTEGER PRIMARY KEY,
+      cluster_id TEXT REFERENCES clusters(id),
+      event_id TEXT NOT NULL,
+      room_id TEXT NOT NULL REFERENCES rooms(id),
+      sensor_id TEXT REFERENCES sensors(id),
+      source TEXT NOT NULL,
+      captured_at TEXT NOT NULL,
+      received_at TEXT NOT NULL,
+      present INTEGER NOT NULL,
+      count INTEGER,
+      confidence REAL,
+      lower_count INTEGER,
+      upper_count INTEGER,
+      positions TEXT NOT NULL DEFAULT '[]',
+      duration_seconds INTEGER NOT NULL DEFAULT 0,
+      event_type TEXT NOT NULL DEFAULT 'reading'
+    );
 
     CREATE INDEX IF NOT EXISTS
       idx_readings_room_source_time
