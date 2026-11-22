@@ -16,13 +16,13 @@ function validateMmwave(payload){
         mmwave && typeof mmwave === 'object' &&
         !Array.isArray(mmwave),
         'mmwave must be an object.',
-        400
+        422
     );
 
     requireValue(
         typeof mmwave.motion === 'boolean',
         'mmwave.motion must be a boolean.',
-        400
+        422
     );
 
     requireValue(
@@ -30,7 +30,7 @@ function validateMmwave(payload){
         mmwave.targets >= 0 &&
         mmwave.targets <= 1000,
         'mmwave.targets must be a nonnegative integer.',
-        400
+        422
     );
 
     requireValue(
@@ -39,7 +39,7 @@ function validateMmwave(payload){
         mmwave.range_m >= 0 &&
         mmwave.range_m <= 100,
         'mmwave.range_m must be a finite distance in meters.',
-        400
+        422
     );
 
     requireValue(
@@ -47,7 +47,7 @@ function validateMmwave(payload){
         mmwave.energy >= 0 &&
         mmwave.energy <= 0xFFFFFFFF,
         'mmwave.energy must be a nonnegative integer.',
-        400
+        422
     );
 }
 
@@ -58,7 +58,7 @@ function validateThermal(payload){
     thermal && typeof thermal === 'object' &&
     !Array.isArray(thermal),
     'thermal must be an object.',
-    400
+    422
   );
 
   requireValue(
@@ -66,14 +66,14 @@ function validateThermal(payload){
     thermal.height === 24 &&
     thermal.unit === 'celsius',
     'Thermal frame must be 32x24 and use celsius.',
-    400
+    422
   );
 
   requireValue(
     Array.isArray(thermal.values) &&
     thermal.values.length === 768,
     'thermal.values must contain exactly 768 values.',
-    400
+    422
   );
 
   for (const value of thermal.values) {
@@ -83,7 +83,7 @@ function validateThermal(payload){
       value >= -40 &&
       value <= 300,
       'Thermal values must be finite temperatures within the accepted range.',
-      400
+      422
     );
   }
 }
@@ -95,21 +95,21 @@ function validateHusky(payload){
       husky && typeof husky === 'object' &&
       !Array.isArray(husky),
       'husky must be an object.',
-      400
+      422
   );
 
   requireValue(
       Array.isArray(husky.boxes) &&
       husky.boxes.length <= 100,
       'husky.boxes must be an array containing at most 100 boxes.',
-      400
+      422
   );
 
   requireValue(
       Number.isInteger(husky.count) &&
       husky.count === husky.boxes.length,
       'husky.count must match the number of boxes.',
-      400
+      422
   );
 
   for (const box of husky.boxes) {
@@ -117,7 +117,7 @@ function validateHusky(payload){
           box && typeof box === 'object' &&
           !Array.isArray(box),
           'Each HuskyLens box must be an object.',
-          400
+          422
       );
 
       for (const field of ['x', 'y', 'w', 'h', 'id']) {
@@ -134,7 +134,7 @@ function validateHusky(payload){
           box.h > 0 && box.h <= 240 &&
           box.id >= 0,
           'HuskyLens box contains invalid coordinates, dimensions, or ID.',
-          400
+          422
       );
   }
 }
@@ -158,7 +158,7 @@ function validateClusterTelemetry(body) {
         typeof readings === 'object' &&
         !Array.isArray(readings),
         'readings must be an object when the cluster is awake.',
-        400
+        422
     );
 
     const suppliedTypes = Object.keys(readings);
@@ -166,14 +166,14 @@ function validateClusterTelemetry(body) {
     requireValue(
         suppliedTypes.length > 0,
         'At least one sensor reading must be provided.',
-        400
+        422
     );
 
     for (const type of suppliedTypes) {
         requireValue(
             SENSOR_TYPES.includes(type),
             `Unsupported sensor type: ${type}.`,
-            400
+            422
         );
     }
 
@@ -220,7 +220,7 @@ const cluster = req.cluster;
         requireValue(
             registeredSensors.has(type),
             `Sensor type '${type}' is not registered to this cluster.`,
-            400
+            422
         );
     }
 
