@@ -6,7 +6,7 @@ import { BuildingRole } from '../../types/building.js';
 
 
 
-interface buildingRow {
+export interface buildingRow {
   id: UUID;
   name: string;
   plan_type: string;

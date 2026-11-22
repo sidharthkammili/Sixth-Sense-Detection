@@ -6,7 +6,7 @@ import { forecast } from '../prediction.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import type { UUID } from 'node:crypto';
 import type { User, Building, Room, Reading, ReadingHistory, Alert } from '@ssd/contracts';
-import { DataSourceSchema, ForecastSchema, FloorPlanUpload, FloorPlanUploadResponse, FloorPlanResponseSchema, ReadingRowSchema, RoomHistoryParamsSchema, RoomHistoryQuerySchema, RoomHistoryResponseSchema, BuildingAlertsQuerySchema, BuildingAlertsResponseSchema, BuildingHeatmapQuerySchema } from '@ssd/contracts';
+import { DataSourceSchema, ForecastSchema, FloorPlanUpload, FloorPlanUploadResponse, FloorPlanResponseSchema, ReadingRowSchema, RoomHistoryParamsSchema, RoomHistoryQuerySchema, RoomHistoryResponseSchema, BuildingAlertsQuerySchema, BuildingAlertsResponseSchema, BuildingHeatmapQuerySchema, BuildingHeatmapResponseSchema } from '@ssd/contracts';
 import { BuildingRole } from '../../types/building.js';
 import { userInfo } from 'node:os';
 
@@ -14,6 +14,7 @@ import type { Response, Request, NextFunction } from 'express';
 import {DashboardResponse} from '@ssd/contracts';
 import { HttpError } from '../../types/errors/http-error.js';
 import { buildingFor, requireRole } from '../services/buildingFor.js';
+import { generateBuildingHeatmap } from '../services/generateHeatmap.js';
 
 
 
@@ -152,9 +153,31 @@ router.get('/dashboard/alerts', (req, res) => {
   res.status(200).json(response);
 })
 
-// TODO Replace Heatmap Endpoint
 router.get('/dashboard/heatmap', (req, res) => {
-  throw new HttpError(503, "Heatmap functionality not yet implemented");
+  const db = req.app.locals.db;
+  requireValue(req.user, "Not authenticated", 401);
+
+  const parsed = BuildingHeatmapQuerySchema.safeParse(req.query);
+
+  if(!parsed.success){
+    throw new HttpError(400, "Invalid Query Shape");
+  }
+
+  const query = parsed.data;
+
+  const building = buildingFor(
+    db,
+    query.building_id,
+    req.user.id
+  );
+
+  requireRole(building.role, ['owner', 'admin', 'viewer']);
+
+  const result = generateBuildingHeatmap(db, building, query);
+
+  const response = BuildingHeatmapResponseSchema.parse(result);
+
+  return res.status(200).json(response);
 })
 
 // old GET /dashboard removed, alerts functionality moved to /dashboard/alerts, history functionality moved to /dashboard/:id/history, heatmap functionality to be moved to /dashboard/heatmap
