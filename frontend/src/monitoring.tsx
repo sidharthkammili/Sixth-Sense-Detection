@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Activity, Bell, Clock3, Layers3, RefreshCw, Users } from 'lucide-react';
 import { DataSourceSchema } from '@ssd/contracts';
-import type { Alert, Building, DashboardQuery, DashboardResponse, DashboardRoom, Forecast, LatestReading } from '@ssd/contracts';
+import type { Alert, Building, DashboardQuery, DashboardResponse, DashboardRoom, DataSource, Forecast, LatestReading } from '@ssd/contracts';
 import type { Api } from './api';
 import { BuildingPlan } from './plan';
 import { useRemote } from './remote';
@@ -10,7 +10,7 @@ import { Feedback, Field, Notice, Panel, displayNumber, formatTime, percentage, 
 
 const sourceLabels = {
   physical: 'Physical sensors', isaacsim: 'Isaac Sim', demo: 'Demo readings',
-} satisfies Record<DashboardQuery['source'], string>;
+} satisfies Record<DataSource, string>;
 const utcHour = (hour: number) => `${hour.toString().padStart(2, '0')}:00`;
 
 function readingLabel(reading: LatestReading | null) {

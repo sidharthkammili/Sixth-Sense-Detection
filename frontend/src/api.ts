@@ -9,11 +9,14 @@ import {
   RoomPatchResponseSchema, RoomPostRequestSchema, RoomPostResponseSchema,
   RoomResponseSchema, SessionResponseSchema, SetupPostRequestSchema, SetupPostResponseSchema,
   RoomHistoryQuerySchema, RoomHistoryResponseSchema, BuildingAlertsQuerySchema, BuildingAlertsResponseSchema,
+  BuildingHeatmapQuerySchema,
+  BuildingHeatmapResponseSchema,
 } from '@ssd/contracts';
 import type {
   BuildingPatchRequest, ClusterPostRequest, ClustersPatchRequest, DashboardQuery,
   FloorPlanUpload, LoginPostRequest, RoomPatchRequest, RoomPostRequest, SetupPostRequest,
   RoomHistoryQuery, RoomHistoryResponse, BuildingAlertsQuery, BuildingAlertsResponse,
+  BuildingHeatmapQuery,
 } from '@ssd/contracts';
 
 type Schema<T> = {
@@ -105,6 +108,7 @@ export function createApi(csrf: string | null = null, onSessionExpired?: () => v
     dashboard: (params: DashboardQuery, signal: AbortSignal) => json(withQueryParams('/dashboard', validate(DashboardQuerySchema, params)), DashboardResponseSchema, { signal }),
     roomHistory: (roomId: string,params: RoomHistoryQuery,signal: AbortSignal) => {const query = validate(RoomHistoryQuerySchema, params);return json(withQueryParams(`/dashboard/history/${encodeURIComponent(roomId)}`,{source: query.source,start: query.start,end: query.end,limit: String(query.limit),}),RoomHistoryResponseSchema,{ signal });},
     buildingAlerts: (params: BuildingAlertsQuery,signal: AbortSignal) => {const query = validate(BuildingAlertsQuerySchema, params);return json(withQueryParams('/dashboard/alerts', {building_id: query.building_id,source: query.source,limit: String(query.limit),}),BuildingAlertsResponseSchema,{ signal });},
+    heatmap: (params: BuildingHeatmapQuery,signal: AbortSignal) => {const query = validate(BuildingHeatmapQuerySchema, params); return json(withQueryParams('/dashboard/heatmap', {building_id: query.building_id, source: query.source, start: query.start, end: query.end}),BuildingHeatmapResponseSchema,{ signal });},
     acknowledge: (id: string) => send(`/alerts/${encodeURIComponent(id)}`, 'PATCH', AlertsPatchRequestSchema, AlertsPatchResponseSchema, {}),
     async floorPlan(buildingId: string, signal: AbortSignal) {
       const response = await request(buildingQuery('/floor-plan', buildingId), { signal });
