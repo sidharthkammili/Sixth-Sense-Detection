@@ -309,8 +309,15 @@ def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
                         max(0, min(ty1, ty2) - 2) : min(24, max(ty1, ty2) + 3),
                         max(0, min(tx1, tx2) - 2) : min(32, max(tx1, tx2) + 3),
                     ]
+                    peak_tx = int(np.argmax(t_c_2d) % 32)
+                    mapped_tx = int((tx1 + tx2) // 2)
+                    patch_max = float(patch.max()) if patch.size > 0 else 0.0
                     req_thresh = max(26.0, ambient_c + 1.5) if h < 0.45 else box_warm_thresh
-                    if patch.size == 0 or float(patch.max()) < req_thresh:
+                    print(
+                        f"[Align Debug] id={c.cluster_id} husky_x={x:.2f} -> mapped_tx={mapped_tx} "
+                        f"| thermal_peak_tx={peak_tx} | patch_max={patch_max:.1f}C (req={req_thresh:.1f}C)"
+                    )
+                    if patch.size == 0 or patch_max < req_thresh:
                         continue
 
                 accepted_boxes.append((x, y, w, h))
@@ -456,8 +463,27 @@ def ml_update_room_state(
     device = next(model.parameters()).device
     batch = extract_room_tensors(room)
 
-    has_physical = any(_is_physical_cluster(cl) for cl in room.clusters.values())
+    clusters = list(room.clusters.values())
+    has_physical = any(_is_physical_cluster(cl) for cl in clusters)
     active_thresh = physical_prob_threshold if has_physical else prob_threshold
+
+    t_raw_c = batch["thermal"] * 20.0 + 20.0
+    h_count = int((batch["husky"][..., 4] > 0).sum().item())
+    c_ids = [cl.cluster_id for cl in clusters]
+    c_phys = [_is_physical_cluster(cl) for cl in clusters]
+    c_yaws = [round(float(cl.yaw_deg), 1) for cl in clusters]
+    raw_husky_counts = [
+        len((cl.raw_telemetry or {}).get("readings", cl.raw_telemetry or {}).get("husky", {}).get("boxes", []))
+        for cl in clusters
+    ]
+    print(
+        f"[Tensor Debug] room={room.name} ids={c_ids} phys={c_phys} yaws={c_yaws} | "
+        f"awake={batch['awake_mask'][0].tolist()} | "
+        f"thermal_max={t_raw_c.max().item():.1f}C | "
+        f"raw_husky={raw_husky_counts} tensor_husky={h_count} | "
+        f"mmwave={batch['mmwave'][0].tolist()} | "
+        f"pose_xy_m={(batch['pose'][0, :, 0:2] * 10.0).tolist()}"
+    )
 
     outputs = model(
         thermal=batch["thermal"].to(device),
@@ -508,14 +534,20 @@ def ml_update_room_state(
     gated_density = outputs["density_map"][0] * (outputs["occ_prob"][0] >= active_thresh).float()
     gated_count = float(gated_density.sum().item())
 
+    print(
+        f"[ML Debug] room={room.name} mode={'PHYS' if has_physical else 'SIM'} "
+        f"thresh={active_thresh} max_prob={max_prob:.3f} "
+        f"peaks={len(detected_humans)} gated_count={gated_count:.2f}"
+    )
+
     if has_physical:
         # Physical hardware fallback & phantom-peak suppression
-        c = next((cl for cl in room.clusters.values() if cl.awake and _is_physical_cluster(cl)), None)
+        c = next((cl for cl in clusters if cl.awake and _is_physical_cluster(cl)), None)
         husky_humans = []
         t_has_warm_human = False
 
         if c is not None:
-            c_idx = list(room.clusters.values()).index(c)
+            c_idx = clusters.index(c)
             t_grid_c = (batch["thermal"][0, c_idx, 0].cpu().numpy() * 20.0) + 20.0
             ambient_c = float(np.median(t_grid_c))
             t_has_warm_human = float(t_grid_c.max()) >= max(29.0, ambient_c + 4.0)
