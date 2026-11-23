@@ -47,6 +47,8 @@ interface SensorRow {
 }
 
 // x, y is center of room
+const ROOM_OVERLAP_TOLERANCE_M = 0.25;
+
 interface RoomGeometry {
   x: number,
   y: number,
@@ -146,11 +148,12 @@ function roomsOverlap(a: RoomGeometry, b: RoomGeometry): boolean {
 
 
   // Check if the rooms are separated along the x or y axis
+  const t = ROOM_OVERLAP_TOLERANCE_M;
   const separated =
-    aRight <= bLeft || // a is to the left of b
-    aLeft >= bRight || // a is to the right of b
-    aTop <= bBottom || // a is below b
-    aBottom >= bTop;   // a is above b
+    aRight <= bLeft + t ||
+    aLeft >= bRight - t ||
+    aTop <= bBottom + t ||
+    aBottom >= bTop - t;
 
   // return true if the rooms overlap (i.e., they are not separated)
   return !separated;
