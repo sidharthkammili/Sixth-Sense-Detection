@@ -1,0 +1,264 @@
+{
+  "server_url": "http://127.0.0.1:8080",
+  "server_mode": "local",
+  "account_email": "classroomnew@email.com",
+  "building": {
+    "id": "8be1d499-8460-43e4-a658-1bc772d60090",
+    "name": "class_sim_0",
+    "width": 24.0,
+    "length": 12.0
+  },
+  "coordinate_mapping": {
+    "building_origin": [
+      0,
+      0,
+      0
+    ],
+    "swap_server_xy": true,
+    "sensors": "world coordinates"
+  },
+  "rooms": {
+    "Classroom_A": {
+      "room_key": "Classroom_A",
+      "name": "Classroom_A",
+      "restricted": false,
+      "capacity": 30,
+      "isaac_center_world_m": [
+        1.075906915119775,
+        6.694881758377342,
+        -0.9648675844271891
+      ],
+      "server_x": 6.694881758377342,
+      "server_y": 1.075906915119775,
+      "width": 9.16415786743164,
+      "length": 8.283407211303711,
+      "height": 2.115659475326538,
+      "measurement_prim": "/World/NavMesh/NavMeshVolume",
+      "id": "8d3aa278-8d9b-4e71-86a8-1e3ba11ba1cd"
+    },
+    "Classroom_B_Restricted": {
+      "room_key": "Classroom_B_Restricted",
+      "name": "Classroom_B_Restricted",
+      "restricted": true,
+      "capacity": 30,
+      "isaac_center_world_m": [
+        1.075906915119775,
+        -2.755894724549208,
+        -1.042468267600639
+      ],
+      "server_x": -2.755894724549208,
+      "server_y": 1.075906915119775,
+      "width": 9.160181045532227,
+      "length": 8.217374801635742,
+      "height": 2.115659475326538,
+      "measurement_prim": "/World/NavMesh/NavMeshVolume_01",
+      "id": "3a432c9f-becb-4eb1-bced-a973fed33a97"
+    }
+  },
+  "clusters": {
+    "CLASSROOM_NODE_01": {
+      "id": "74ecf694-1763-4b08-9e32-277a370616a5",
+      "cluster_identifier": "CLASSROOM_NODE_01",
+      "room_key": "Classroom_B_Restricted",
+      "room_id": "3a432c9f-becb-4eb1-bced-a973fed33a97",
+      "credential_returned": "Z8228_TooWubqjIPrWd9vVeZsUbCLGQK-sABnsCfln0",
+      "telemetry_key": "CLASSROOM_NODE_01",
+      "sensors": [
+        {
+          "type": "thermal",
+          "x": 1.278767,
+          "y": -3.149789,
+          "z": 3.9801,
+          "pitch": 329.5241826339815,
+          "rotation": 321.79759844808973
+        },
+        {
+          "type": "husky",
+          "x": 1.278767,
+          "y": -3.149789,
+          "z": 3.9801,
+          "pitch": 333.6660326339815,
+          "rotation": 327.3100084480897
+        },
+        {
+          "type": "mmwave",
+          "x": 1.278767,
+          "y": -3.149789,
+          "z": 3.9801,
+          "pitch": 327.2650526339815,
+          "rotation": 324.7657584480897
+        }
+      ]
+    },
+    "CLASSROOM_NODE_02": {
+      "id": "2eecad10-cd8d-48f9-994b-1d33ce244932",
+      "cluster_identifier": "CLASSROOM_NODE_02",
+      "room_key": "Classroom_B_Restricted",
+      "room_id": "3a432c9f-becb-4eb1-bced-a973fed33a97",
+      "credential_returned": "zqvh7hNDVg4yIm-ooifEM2_orFH1rqhPy3N9R6dh-6E",
+      "telemetry_key": "CLASSROOM_NODE_02",
+      "sensors": [
+        {
+          "type": "thermal",
+          "x": 1.323565,
+          "y": 4.754932,
+          "z": 4.057192,
+          "pitch": 331.9716026339815,
+          "rotation": 219.52626623452304
+        },
+        {
+          "type": "husky",
+          "x": 1.323565,
+          "y": 4.754932,
+          "z": 4.057192,
+          "pitch": 327.6415126339815,
+          "rotation": 226.734696234523
+        },
+        {
+          "type": "mmwave",
+          "x": 1.323565,
+          "y": 4.754932,
+          "z": 4.057192,
+          "pitch": 326.5119726339815,
+          "rotation": 222.49441623452302
+        }
+      ]
+    },
+    "CLASSROOM_NODE_03": {
+      "id": "c35fc1b8-ecce-4f8d-8261-d63cd699c4b6",
+      "cluster_identifier": "CLASSROOM_NODE_03",
+      "room_key": "Classroom_B_Restricted",
+      "room_id": "3a432c9f-becb-4eb1-bced-a973fed33a97",
+      "credential_returned": "x712Zw2-zafGyqEIRIl4jVzgB0-Nfj9lFhe_jCwaIYo",
+      "telemetry_key": "CLASSROOM_NODE_03",
+      "sensors": [
+        {
+          "type": "thermal",
+          "x": -6.341313,
+          "y": -3.353274,
+          "z": 3.997932,
+          "pitch": 328.81478328305496,
+          "rotation": 42.986174891558804
+        },
+        {
+          "type": "husky",
+          "x": -6.341313,
+          "y": -3.353274,
+          "z": 3.997932,
+          "pitch": 336.9101032830549,
+          "rotation": 47.43855513766016
+        },
+        {
+          "type": "mmwave",
+          "x": -6.341313,
+          "y": -3.353274,
+          "z": 3.997932,
+          "pitch": 328.81478328305496,
+          "rotation": 39.1699248915588
+        }
+      ]
+    },
+    "CLASSROOM_NODE_04": {
+      "id": "fd2042e1-d67b-4c25-8a8b-73cb0a250db8",
+      "cluster_identifier": "CLASSROOM_NODE_04",
+      "room_key": "Classroom_A",
+      "room_id": "8d3aa278-8d9b-4e71-86a8-1e3ba11ba1cd",
+      "credential_returned": "_IlsbJGF5FBh9mGetiWn-gTXIzeVE6LgAhyXoZXpDw4",
+      "telemetry_key": "CLASSROOM_NODE_04",
+      "sensors": [
+        {
+          "type": "thermal",
+          "x": 2.926475,
+          "y": -3.062784,
+          "z": 4.066586,
+          "pitch": 338.7491226339815,
+          "rotation": 43.58767560036381
+        },
+        {
+          "type": "husky",
+          "x": 2.926475,
+          "y": -3.062784,
+          "z": 4.066586,
+          "pitch": 335.1720526339814,
+          "rotation": 55.46042560036384
+        },
+        {
+          "type": "mmwave",
+          "x": 2.926475,
+          "y": -3.062784,
+          "z": 4.066586,
+          "pitch": 339.50216263398147,
+          "rotation": 41.46749560036381
+        }
+      ]
+    },
+    "CLASSROOM_NODE_05": {
+      "id": "cd9e177b-524e-4624-8d6b-43dbe9818c43",
+      "cluster_identifier": "CLASSROOM_NODE_05",
+      "room_key": "Classroom_A",
+      "room_id": "8d3aa278-8d9b-4e71-86a8-1e3ba11ba1cd",
+      "credential_returned": "8lUQ2QFeTgUWK_AnqyPr9byYsISEMF5q54NA0cwBfvc",
+      "telemetry_key": "CLASSROOM_NODE_05",
+      "sensors": [
+        {
+          "type": "thermal",
+          "x": 3.139103,
+          "y": 4.994673,
+          "z": 4.039468,
+          "pitch": 332.91295263398143,
+          "rotation": 127.29577439963622
+        },
+        {
+          "type": "husky",
+          "x": 3.139103,
+          "y": 4.994673,
+          "z": 4.039468,
+          "pitch": 332.15992263398147,
+          "rotation": 124.32754439963615
+        },
+        {
+          "type": "mmwave",
+          "x": 3.139103,
+          "y": 4.994673,
+          "z": 4.039468,
+          "pitch": 327.82977263398146,
+          "rotation": 139.38054439963625
+        }
+      ]
+    },
+    "CLASSROOM_NODE_06": {
+      "id": "314b7bdc-1e2a-4774-9132-c2daa2174cad",
+      "cluster_identifier": "CLASSROOM_NODE_06",
+      "room_key": "Classroom_A",
+      "room_id": "8d3aa278-8d9b-4e71-86a8-1e3ba11ba1cd",
+      "credential_returned": "K1Pd9rBE-e-C6RD0Expp94J_Cq1-J12urjlz4LTqubA",
+      "telemetry_key": "CLASSROOM_NODE_06",
+      "sensors": [
+        {
+          "type": "thermal",
+          "x": 10.344943,
+          "y": -3.264824,
+          "z": 3.795208,
+          "pitch": 341.28924547540646,
+          "rotation": 318.71232170345144
+        },
+        {
+          "type": "husky",
+          "x": 10.344943,
+          "y": -3.264824,
+          "z": 3.795208,
+          "pitch": 332.8173554754065,
+          "rotation": 320.1964017248312
+        },
+        {
+          "type": "mmwave",
+          "x": 10.344943,
+          "y": -3.264824,
+          "z": 3.795208,
+          "pitch": 333.75867547540645,
+          "rotation": 311.0798117223137
+        }
+      ]
+    }
+  }
+}
