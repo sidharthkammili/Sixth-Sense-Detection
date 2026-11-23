@@ -355,10 +355,10 @@ def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
         )
         mmwave_list.append(m_vec)
 
-        # 4. Pose vector (convert compass yaw -> math yaw only for physical UI-configured clusters)
+        # 4. Pose vector (SQLite stores compass yaw for both physical and simulated clusters)
         local_x = c.x_offset - room.center_x
         local_y = c.y_offset - room.center_y
-        yaw_deg = (90.0 - c.yaw_deg) % 360.0 if is_physical else c.yaw_deg
+        yaw_deg = (90.0 - c.yaw_deg) % 360.0
         yaw_rad = math.radians(yaw_deg)
         pitch_rad = math.radians(c.pitch_deg)
         p_vec = np.array(
