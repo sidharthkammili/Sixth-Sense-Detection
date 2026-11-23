@@ -596,37 +596,97 @@ def ml_update_room_state(
                     continue
                 h_boxes_tensor = batch["husky"][0, c_idx]
                 math_yaw_deg = (90.0 - cl.yaw_deg) % 360.0
+
                 for i in range(h_boxes_tensor.shape[0]):
                     if h_boxes_tensor[i, 4] > 0:
                         x_norm = float(h_boxes_tensor[i, 0].item())
+                        y_norm = float(h_boxes_tensor[i, 1].item())
                         h_norm = float(h_boxes_tensor[i, 3].item())
+
                         angle_offset_deg = (0.5 - x_norm) * cl.husky_fov_h
                         ray_rad = math.radians(math_yaw_deg + angle_offset_deg)
-                        est_dist = float(np.clip(1.0 / max(h_norm, 0.10), 0.8, 9.0))
-                        px = float(np.clip(cl.x_offset + est_dist * math.cos(ray_rad), min_x, max_x))
-                        py = float(np.clip(cl.y_offset + est_dist * math.sin(ray_rad), min_y, max_y))
+
+                        # Project bottom of bounding box onto the floor (z = 0) using height & pitch
+                        y_bot = min(0.98, y_norm + h_norm / 2.0)
+                        elev_deg = cl.pitch_deg + (0.5 - y_bot) * cl.husky_fov_v
+                        if elev_deg < -5.0 and cl.z_offset > 0.3:
+                            horiz_dist = float(np.clip(cl.z_offset / math.tan(math.radians(-elev_deg)), 0.5, 9.5))
+                        else:
+                            slant_dist = float(np.clip(1.0 / max(h_norm, 0.10), 0.8, 9.5))
+                            dz = max(0.0, cl.z_offset - 0.9)
+                            horiz_dist = math.sqrt(max(0.25, slant_dist**2 - dz**2))
+
+                        px = float(np.clip(cl.x_offset + horiz_dist * math.cos(ray_rad), min_x, max_x))
+                        py = float(np.clip(cl.y_offset + horiz_dist * math.sin(ray_rad), min_y, max_y))
                         raw_pts.append((px, py))
 
-            # Merge detections from multiple corner cameras within 1.5 m of each other
-            clusters_pts = []
-            for px, py in raw_pts:
-                merged = False
-                for group in clusters_pts:
-                    gx = sum(p[0] for p in group) / len(group)
-                    gy = sum(p[1] for p in group) / len(group)
-                    if math.hypot(px - gx, py - gy) <= 1.5:
-                        group.append((px, py))
-                        merged = True
-                        break
-                if not merged:
-                    clusters_pts.append([(px, py)])
+            # Use mmWave radar target count as the exact cluster target (4 in Room A, 2 in Room B)
+            radar_targets = [
+                int(round(float(batch["mmwave"][0, idx, 3].item()) * MAX_RADAR_TARGETS))
+                for idx in range(len(clusters))
+                if batch["awake_mask"][0, idx]
+            ]
+            target_k = max(radar_targets) if radar_targets else 0
 
-            for group in clusters_pts:
+            groups = [[pt] for pt in raw_pts]
+            if target_k > 0:
+                # Merge closest pairs until exactly target_k groups remain (prevents both over- and under-counting)
+                while len(groups) > target_k:
+                    best_pair = (0, 1)
+                    best_d = float("inf")
+                    for i in range(len(groups)):
+                        gx_i = sum(p[0] for p in groups[i]) / len(groups[i])
+                        gy_i = sum(p[1] for p in groups[i]) / len(groups[i])
+                        for j in range(i + 1, len(groups)):
+                            gx_j = sum(p[0] for p in groups[j]) / len(groups[j])
+                            gy_j = sum(p[1] for p in groups[j]) / len(groups[j])
+                            d = math.hypot(gx_i - gx_j, gy_i - gy_j)
+                            if d < best_d:
+                                best_d = d
+                                best_pair = (i, j)
+                    i, j = best_pair
+                    groups[i].extend(groups[j])
+                    groups.pop(j)
+            else:
+                # Fallback distance merge if radar reports 0
+                while len(groups) > 1:
+                    best_pair = None
+                    best_d = 1.5
+                    for i in range(len(groups)):
+                        gx_i = sum(p[0] for p in groups[i]) / len(groups[i])
+                        gy_i = sum(p[1] for p in groups[i]) / len(groups[i])
+                        for j in range(i + 1, len(groups)):
+                            gx_j = sum(p[0] for p in groups[j]) / len(groups[j])
+                            gy_j = sum(p[1] for p in groups[j]) / len(groups[j])
+                            d = math.hypot(gx_i - gx_j, gy_i - gy_j)
+                            if d < best_d:
+                                best_d = d
+                                best_pair = (i, j)
+                    if best_pair is None:
+                        break
+                    i, j = best_pair
+                    groups[i].extend(groups[j])
+                    groups.pop(j)
+
+            for group in groups:
                 fx = round(sum(p[0] for p in group) / len(group), 3)
                 fy = round(sum(p[1] for p in group) / len(group), 3)
-                detected_humans.append({"x": fx, "y": fy, "confidence": round(max(max_prob, 0.5), 3)})
+                conf = round(max(max_prob, 0.5), 3)
+                detected_humans.append({"x": fx, "y": fy, "confidence": conf})
 
-        discrete_count = max(len(detected_humans), int(round(gated_count))) if detected_humans else 0
+                for zone in room.restricted_zones:
+                    if zone.contains(fx, fy):
+                        ml_intrusions.append(
+                            {
+                                "zone_id": zone.zone_id,
+                                "zone_name": zone.name,
+                                "confirmed_human": True,
+                                "target_xy": {"x": fx, "y": fy},
+                                "confidence": conf,
+                            }
+                        )
+
+        discrete_count = len(detected_humans)
 
     return {
         "predicted_occupancy_count": round(gated_count, 2),
