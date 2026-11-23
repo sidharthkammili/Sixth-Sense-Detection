@@ -484,6 +484,8 @@ def ml_update_room_state(
         f"mmwave={batch['mmwave'][0].tolist()} | "
         f"pose_xy_m={(batch['pose'][0, :, 0:2] * 10.0).tolist()}"
     )
+    print(f"[Pose Debug] pose[0]={np.round(batch['pose'][0].numpy(), 3).tolist()}")
+    print(f"[Husky Debug] husky[0,0,:2]={np.round(batch['husky'][0, 0, :2].numpy(), 4).tolist()}")
 
     outputs = model(
         thermal=batch["thermal"].to(device),
