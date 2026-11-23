@@ -1,0 +1,419 @@
+{
+  "building_world_origin_m": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "actual_navmesh_prim": "/World/NavMesh/NavMeshVolume_02",
+  "actual_navmesh_exists": true,
+  "rooms": [
+    {
+      "room_key": "Classroom_A",
+      "measurement_prim": "/World/NavMesh/NavMeshVolume",
+      "restricted": false,
+      "min_world_m": [
+        -3.5061720185960454,
+        2.5531781527254864,
+        -2.0226973220904583
+      ],
+      "max_world_m": [
+        5.657985848835596,
+        10.836585364029197,
+        0.09296215323608004
+      ],
+      "center_world_m": [
+        1.075906915119775,
+        6.694881758377342,
+        -0.9648675844271891
+      ],
+      "size_m": [
+        9.16415786743164,
+        8.283407211303711,
+        2.115659475326538
+      ],
+      "method": "world_bbox"
+    },
+    {
+      "room_key": "Classroom_B_Restricted",
+      "measurement_prim": "/World/NavMesh/NavMeshVolume_01",
+      "restricted": true,
+      "min_world_m": [
+        -3.5041836076463384,
+        -6.864582125367079,
+        -2.100298005263908
+      ],
+      "max_world_m": [
+        5.655997437885889,
+        1.3527926762686633,
+        0.01536147006262989
+      ],
+      "center_world_m": [
+        1.075906915119775,
+        -2.755894724549208,
+        -1.042468267600639
+      ],
+      "size_m": [
+        9.160181045532227,
+        8.217374801635742,
+        2.115659475326538
+      ],
+      "method": "world_bbox"
+    }
+  ],
+  "clusters": [
+    {
+      "cluster_id": "CLASSROOM_NODE_01",
+      "source_prim": "/World/Sensors/Cluster_01",
+      "world_xyz": [
+        -3.14978892308266,
+        1.27876664910181,
+        3.9801004441263976
+      ],
+      "sensors": [
+        {
+          "type": "thermal",
+          "prim_path": "/World/Sensors/Cluster_01/MLX90640_Camera",
+          "world_xyz": [
+            -3.14978892308266,
+            1.27876664910181,
+            3.980100444126397
+          ],
+          "forward_world": [
+            0.6772631570259015,
+            -0.532999519327489,
+            -0.5071746528879127
+          ],
+          "yaw_deg": 128.20240155191027,
+          "pitch_deg": 329.5241826339815
+        },
+        {
+          "type": "husky",
+          "prim_path": "/World/Sensors/Cluster_01/HuskyLens_Camera",
+          "world_xyz": [
+            -3.14978892308266,
+            1.27876664910181,
+            3.980100444126397
+          ],
+          "forward_world": [
+            0.7542663882393952,
+            -0.48404437753595053,
+            -0.4436025880764584
+          ],
+          "yaw_deg": 122.6899915519103,
+          "pitch_deg": 333.6660326339815
+        },
+        {
+          "type": "mmwave",
+          "prim_path": "/World/Sensors/Cluster_01/C4001_Industrial_Guide",
+          "world_xyz": [
+            -3.14978892308266,
+            1.27876664910181,
+            3.980100444126397
+          ],
+          "forward_world": [
+            0.6870769478328129,
+            -0.4852946771586233,
+            -0.5407534965936456
+          ],
+          "yaw_deg": 125.2342415519103,
+          "pitch_deg": 327.2650526339815
+        }
+      ]
+    },
+    {
+      "cluster_id": "CLASSROOM_NODE_02",
+      "source_prim": "/World/Sensors/Cluster_02",
+      "world_xyz": [
+        4.754932055394014,
+        1.3235648290980662,
+        4.057191543699158
+      ],
+      "sensors": [
+        {
+          "type": "thermal",
+          "prim_path": "/World/Sensors/Cluster_02/MLX90640_Camera",
+          "world_xyz": [
+            4.754932055394014,
+            1.3235648290980662,
+            4.057191543699158
+          ],
+          "forward_world": [
+            -0.6808669707437849,
+            -0.561787850295574,
+            -0.46990911824570897
+          ],
+          "yaw_deg": 230.47373376547694,
+          "pitch_deg": 331.9716026339815
+        },
+        {
+          "type": "husky",
+          "prim_path": "/World/Sensors/Cluster_02/HuskyLens_Camera",
+          "world_xyz": [
+            4.754932055394014,
+            1.3235648290980662,
+            4.057191543699158
+          ],
+          "forward_world": [
+            -0.5789493029671545,
+            -0.6151119434053567,
+            -0.5352149116700051
+          ],
+          "yaw_deg": 223.26530376547697,
+          "pitch_deg": 327.6415126339815
+        },
+        {
+          "type": "mmwave",
+          "prim_path": "/World/Sensors/Cluster_02/C4001_Industrial_Guide",
+          "world_xyz": [
+            4.754932055394014,
+            1.3235648290980662,
+            4.057191543699158
+          ],
+          "forward_world": [
+            -0.6149450451345575,
+            -0.5633830748875807,
+            -0.5517627229114629
+          ],
+          "yaw_deg": 227.50558376547696,
+          "pitch_deg": 326.5119726339815
+        }
+      ]
+    },
+    {
+      "cluster_id": "CLASSROOM_NODE_03",
+      "source_prim": "/World/Sensors/Cluster_03",
+      "world_xyz": [
+        -3.353273772673274,
+        -6.341312898263065,
+        3.997932193736443
+      ],
+      "sensors": [
+        {
+          "type": "thermal",
+          "prim_path": "/World/Sensors/Cluster_03/MLX90640_Camera",
+          "world_xyz": [
+            -3.3532737726732735,
+            -6.341312898263064,
+            3.997932193736443
+          ],
+          "forward_world": [
+            0.6258123137615045,
+            0.583297171438346,
+            -0.5178062936431899
+          ],
+          "yaw_deg": 47.013825108441196,
+          "pitch_deg": 328.81478328305496
+        },
+        {
+          "type": "husky",
+          "prim_path": "/World/Sensors/Cluster_03/HuskyLens_Camera",
+          "world_xyz": [
+            -3.3532737726732735,
+            -6.341312898263064,
+            3.997932193736443
+          ],
+          "forward_world": [
+            0.6221960960743521,
+            0.677547677607142,
+            -0.3921749132708571
+          ],
+          "yaw_deg": 42.56144486233985,
+          "pitch_deg": 336.9101032830549
+        },
+        {
+          "type": "mmwave",
+          "prim_path": "/World/Sensors/Cluster_03/C4001_Industrial_Guide",
+          "world_xyz": [
+            -3.3532737726732735,
+            -6.341312898263064,
+            3.997932193736443
+          ],
+          "forward_world": [
+            0.6632471032428725,
+            0.5403516654026721,
+            -0.5178062936431898
+          ],
+          "yaw_deg": 50.83007510844121,
+          "pitch_deg": 328.81478328305496
+        }
+      ]
+    },
+    {
+      "cluster_id": "CLASSROOM_NODE_04",
+      "source_prim": "/World/Sensors/Cluster_04",
+      "world_xyz": [
+        -3.0627844710679333,
+        2.926475073400715,
+        4.066585681063248
+      ],
+      "sensors": [
+        {
+          "type": "thermal",
+          "prim_path": "/World/Sensors/Cluster_04/MLX90640_Camera",
+          "world_xyz": [
+            -3.062784471067933,
+            2.926475073400715,
+            4.066585681063248
+          ],
+          "forward_world": [
+            0.6750680901841065,
+            0.642581820926072,
+            -0.362452310008526
+          ],
+          "yaw_deg": 46.4123243996362,
+          "pitch_deg": 338.7491226339815
+        },
+        {
+          "type": "husky",
+          "prim_path": "/World/Sensors/Cluster_04/HuskyLens_Camera",
+          "world_xyz": [
+            -3.062784471067933,
+            2.926475073400715,
+            4.066585681063248
+          ],
+          "forward_world": [
+            0.5145713712209847,
+            0.7475992523141017,
+            -0.4198948223771657
+          ],
+          "yaw_deg": 34.539574399636166,
+          "pitch_deg": 335.1720526339814
+        },
+        {
+          "type": "mmwave",
+          "prim_path": "/World/Sensors/Cluster_04/C4001_Industrial_Guide",
+          "world_xyz": [
+            -3.062784471067933,
+            2.926475073400715,
+            4.066585681063248
+          ],
+          "forward_world": [
+            0.701887890964317,
+            0.6202684423349479,
+            -0.35017202624001914
+          ],
+          "yaw_deg": 48.53250439963619,
+          "pitch_deg": 339.50216263398147
+        }
+      ]
+    },
+    {
+      "cluster_id": "CLASSROOM_NODE_05",
+      "source_prim": "/World/Sensors/Cluster_05",
+      "world_xyz": [
+        4.9946732693209155,
+        3.1391034739686936,
+        4.0394676526621724
+      ],
+      "sensors": [
+        {
+          "type": "thermal",
+          "prim_path": "/World/Sensors/Cluster_05/MLX90640_Camera",
+          "world_xyz": [
+            4.9946732693209155,
+            3.139103473968693,
+            4.0394676526621724
+          ],
+          "forward_world": [
+            -0.5394687929058148,
+            0.7082623688405786,
+            -0.4553436486491005
+          ],
+          "yaw_deg": 322.70422560036377,
+          "pitch_deg": 332.91295263398143
+        },
+        {
+          "type": "husky",
+          "prim_path": "/World/Sensors/Cluster_05/HuskyLens_Camera",
+          "world_xyz": [
+            4.9946732693209155,
+            3.139103473968693,
+            4.0394676526621724
+          ],
+          "forward_world": [
+            -0.4986515756804657,
+            0.7302415213571747,
+            -0.46700527465687985
+          ],
+          "yaw_deg": 325.67245560036383,
+          "pitch_deg": 332.15992263398147
+        },
+        {
+          "type": "mmwave",
+          "prim_path": "/World/Sensors/Cluster_05/C4001_Industrial_Guide",
+          "world_xyz": [
+            4.9946732693209155,
+            3.139103473968693,
+            4.0394676526621724
+          ],
+          "forward_world": [
+            -0.6425132563273429,
+            0.5510790258827178,
+            -0.532436496378478
+          ],
+          "yaw_deg": 310.6194556003638,
+          "pitch_deg": 327.82977263398146
+        }
+      ]
+    },
+    {
+      "cluster_id": "CLASSROOM_NODE_06",
+      "source_prim": "/World/Sensors/Cluster_06",
+      "world_xyz": [
+        -3.264823875765913,
+        10.344943207527418,
+        3.7952080385695797
+      ],
+      "sensors": [
+        {
+          "type": "thermal",
+          "prim_path": "/World/Sensors/Cluster_06/MLX90640_Camera",
+          "world_xyz": [
+            -3.264823875765912,
+            10.344943207527418,
+            3.7952080385695797
+          ],
+          "forward_world": [
+            0.7116943036257891,
+            -0.6249675950728443,
+            -0.32079077807111084
+          ],
+          "yaw_deg": 131.28767829654856,
+          "pitch_deg": 341.28924547540646
+        },
+        {
+          "type": "husky",
+          "prim_path": "/World/Sensors/Cluster_06/HuskyLens_Camera",
+          "world_xyz": [
+            -3.264823875765912,
+            10.344943207527418,
+            3.7952080385695797
+          ],
+          "forward_world": [
+            0.6833945286495569,
+            -0.5694555701442034,
+            -0.4568284928105846
+          ],
+          "yaw_deg": 129.80359827516875,
+          "pitch_deg": 332.8173554754065
+        },
+        {
+          "type": "mmwave",
+          "prim_path": "/World/Sensors/Cluster_06/C4001_Industrial_Guide",
+          "world_xyz": [
+            -3.2648238757659143,
+            10.344943207527418,
+            3.7952080385695792
+          ],
+          "forward_world": [
+            0.5893877646038534,
+            -0.6761086373955707,
+            -0.4421528846161447
+          ],
+          "yaw_deg": 138.9201882776863,
+          "pitch_deg": 333.75867547540645
+        }
+      ]
+    }
+  ]
+}
