@@ -18,9 +18,9 @@ import { parse } from 'node:path';
 // Room is defined as having all values from the room table
 // enriched room adds the building name and the role of the user in that building
 interface enrichedRoomRow extends Room {
+    building_id: string;
     building_name: string;
     role: BuildingRole;
-    building_id: string;
 }
 
 interface SensorRow {
@@ -217,6 +217,8 @@ router.post('/rooms', (req, res, next) => {
       b.building_id,
       req.user.id
     );
+
+    requireRole(building.role, ['owner', 'admin']);
 
     const geometry = {x: b.x, y: b.y, width: b.width, length: b.length};
 

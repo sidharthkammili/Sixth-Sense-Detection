@@ -237,4 +237,20 @@ const cluster = req.cluster;
 
 });
 
+router.post('/ml/fused', (req, res, next) => {
+  try {
+    const db = req.app.locals.db;
+
+    insertReading(db, {
+      ...req.body,
+      cluster_id: null,
+      sensor_id: null,
+    });
+
+    return res.status(201).json({ accepted: true });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 export default router;
