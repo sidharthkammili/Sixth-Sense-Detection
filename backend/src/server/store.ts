@@ -88,7 +88,7 @@ export function openStore(directory: string) {
     -- Individual sensors installed on each cluster
     CREATE TABLE IF NOT EXISTS sensors (
       id TEXT PRIMARY KEY,
-      cluster_id TEXT NOT NULL REFERENCES clusters(id),
+      cluster_id TEXT NOT NULL REFERENCES clusters(id) ON DELETE CASCADE,
       name TEXT,
       type TEXT NOT NULL,
       x REAL NOT NULL,

@@ -90,6 +90,11 @@ export function createApi(csrf: string | null = null, onSessionExpired?: () => v
     return json(path, output, { method, body: JSON.stringify(validate(input, body)) });
   }
 
+  async function remove(path: string) {
+    const response = await request(path, { method: 'DELETE' });
+    if (response.status !== 204) throw new Error(`The server response for ${path} has an unexpected status.`);
+  }
+
   const buildingQuery = (path: string, id: string) => withQueryParams(path, validate(FloorPlanQuerySchema, { building_id: id }));
 
   return {
@@ -102,9 +107,11 @@ export function createApi(csrf: string | null = null, onSessionExpired?: () => v
     rooms: (buildingId: string, signal: AbortSignal) => json(buildingQuery('/rooms', buildingId), RoomResponseSchema, { signal }),
     createRoom: (body: RoomPostRequest) => send('/rooms', 'POST', RoomPostRequestSchema, RoomPostResponseSchema, body),
     saveRoom: (id: string, body: RoomPatchRequest) => send(`/rooms/${encodeURIComponent(id)}`, 'PATCH', RoomPatchRequestSchema, RoomPatchResponseSchema, body),
+    deleteRoom: (id: string) => remove(`/rooms/${encodeURIComponent(id)}`),
     clusters: (buildingId: string, signal: AbortSignal) => json(buildingQuery('/clusters', buildingId), ClusterGetResponseSchema, { signal }),
     createCluster: (body: ClusterPostRequest) => send('/clusters', 'POST', ClusterPostRequestSchema, ClusterPostResponseSchema, body),
     saveCluster: (id: string, body: ClustersPatchRequest) => send(`/clusters/${encodeURIComponent(id)}`, 'PATCH', ClusterPatchRequestSchema, ClusterPatchResponseSchema, body),
+    deleteCluster: (id: string) => remove(`/clusters/${encodeURIComponent(id)}`),
     roomHistory: (roomId: string, params: RoomHistoryQuery, signal: AbortSignal) => {
       const query = validate(RoomHistoryQuerySchema, params);
       return json(withQueryParams(`/dashboard/history/${encodeURIComponent(roomId)}`, {

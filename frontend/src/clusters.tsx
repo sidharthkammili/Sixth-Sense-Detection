@@ -5,6 +5,7 @@ import type { Building, Cluster, ClusterSensorConfig, Room, Sensor } from '@ssd/
 import type { Api } from './api';
 import { useRemote } from './remote';
 import { BuildingPlan, sensorSpecs } from './plan';
+import { DeleteAction } from './delete-action';
 import { Feedback, Field, Notice, Panel, displayNumber, stringField, useAction } from './ui';
 
 const sensorTypes = ['mmwave', 'thermal', 'husky'] as const satisfies readonly Sensor['type'][];
@@ -36,8 +37,9 @@ function parsePoseDraft(values: PoseDraft): SensorPose | undefined {
   return pose;
 }
 
-function ClusterEditor({ api, building, rooms, cluster, onSaved }: {
+function ClusterEditor({ api, building, rooms, cluster, onSaved, onDeleted }: {
   api: Api; building: Building; rooms: Room[]; cluster?: Cluster; onSaved: (id: string, credential?: string) => void;
+  onDeleted: (id: string) => void;
 }) {
   const savedSensors = cluster?.sensors ?? [];
   const savedPose = getSharedSensorPose(savedSensors);
@@ -126,6 +128,8 @@ function ClusterEditor({ api, building, rooms, cluster, onSaved }: {
         </fieldset>}
         <Feedback action={action} />
         <button className="button button-primary self-start" disabled={action.busy}>{action.busy ? 'Saving…' : cluster ? 'Save cluster' : 'Create cluster'}</button>
+        {cluster && <DeleteAction kind="cluster" name={cluster.cluster_identifier} disabled={action.busy}
+          onDelete={() => api.deleteCluster(cluster.id)} onDeleted={() => onDeleted(cluster.id)} />}
       </form>
     </Panel>
   </div>;
@@ -138,25 +142,39 @@ export function Clusters({ api, building }: { api: Api; building: Building }) {
   }, [api, building.id]);
   const { data, error, reload } = useRemote(load);
   const [selectedClusterId, setSelectedClusterId] = useState<string>();
-  const [credential, setCredential] = useState<string>();
-  const selectedCluster = data?.clusters.find(cluster => cluster.id === selectedClusterId);
+  const [credential, setCredential] = useState<{ clusterId: string; value: string }>();
+  const [deletedClusterIds, setDeletedClusterIds] = useState<string[]>([]);
+  const [reloadAfterDelete, setReloadAfterDelete] = useState(false);
+  const clusters = data?.clusters.filter(cluster => !deletedClusterIds.includes(cluster.id)) ?? [];
+  const selectedCluster = clusters.find(cluster => cluster.id === selectedClusterId);
   const canShowEditor = selectedClusterId === undefined || selectedCluster !== undefined;
 
   function handleClusterSaved(clusterId: string, newCredential?: string) {
     setSelectedClusterId(clusterId);
-    if (newCredential) setCredential(newCredential);
+    if (newCredential) setCredential({ clusterId, value: newCredential });
+    setReloadAfterDelete(false);
+    reload();
+  }
+
+  function handleClusterDeleted(clusterId: string) {
+    setDeletedClusterIds(previous => [...previous, clusterId]);
+    setSelectedClusterId(undefined);
+    setCredential(previous => previous?.clusterId === clusterId ? undefined : previous);
+    setReloadAfterDelete(true);
     reload();
   }
 
   return <div className="page-stack">
-    {error && <Notice kind="error" retry={reload}>{error}</Notice>}
+    {error && <Notice kind="error" retry={reload}>
+      {reloadAfterDelete && 'Cluster deleted, but the configuration could not refresh. '}{error}
+    </Notice>}
     {!data && !error && <Notice>Loading sensor clusters…</Notice>}
     {credential && <Panel title="Cluster creation credential" detail="Copy this value if needed. The backend returns it once and currently authenticates telemetry with the cluster identifier.">
-      <div className="credential"><code>{credential}</code><button className="button button-secondary" onClick={() => setCredential(undefined)}>Dismiss</button></div>
+      <div className="credential"><code>{credential.value}</code><button className="button button-secondary" onClick={() => setCredential(undefined)}>Dismiss</button></div>
     </Panel>}
     {data && <Panel title="Clusters" detail="Select a cluster to view or change its configuration."
       action={<button className="button button-secondary" disabled={!data.rooms.length} onClick={() => setSelectedClusterId(undefined)}><Plus size={16} /> New cluster</button>}>
-      {data.clusters.length ? <div className="cluster-picker">{data.clusters.map(item =>
+      {clusters.length ? <div className="cluster-picker">{clusters.map(item =>
         <button className="cluster-option" key={item.id} aria-pressed={item.id === selectedClusterId} onClick={() => setSelectedClusterId(item.id)}>
           <Radar size={20} aria-hidden="true" /><span><strong>{item.cluster_identifier}</strong>
             <small>{data.rooms.find(room => room.id === item.room_id)?.name ?? 'Unknown room'} · {item.sensors.length} active · {item.enabled ? 'Enabled' : 'Disabled'}</small></span>
@@ -165,6 +183,6 @@ export function Clusters({ api, building }: { api: Api; building: Building }) {
     {data && data.rooms.length === 0 && <Notice>Create a room in Building & rooms before adding a cluster.</Notice>}
     {data && data.rooms.length > 0 && canShowEditor &&
       <ClusterEditor key={selectedClusterId ?? 'new'} api={api} building={building} rooms={data.rooms}
-        cluster={selectedCluster} onSaved={handleClusterSaved} />}
+        cluster={selectedCluster} onSaved={handleClusterSaved} onDeleted={handleClusterDeleted} />}
   </div>;
 }

@@ -49,6 +49,9 @@
   .button-primary { @apply border-teal-800 bg-teal-800 text-white hover:bg-teal-900; }
   .button-secondary { @apply border-slate-300 bg-white text-slate-800 hover:border-teal-600 hover:bg-teal-50; }
   .button-secondary[aria-pressed="true"] { @apply border-teal-600 bg-teal-50 text-teal-900; }
+  .button-danger { @apply border-red-700 bg-red-700 text-white hover:bg-red-800; }
+  .delete-dialog { @apply m-auto w-[calc(100%_-_2rem)] max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl; }
+  .delete-dialog::backdrop { @apply bg-slate-950/55; }
   .notice { @apply flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-sm leading-relaxed; }
   .notice-info { @apply border-slate-200 bg-slate-50 text-slate-700; }
   .notice-error { @apply border-red-200 bg-red-50 text-red-900; }
