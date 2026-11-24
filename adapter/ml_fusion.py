@@ -13,6 +13,12 @@ MAX_SENSOR_RADIUS_M = 10.0
 GAUSSIAN_SIGMA_M = 0.22
 
 
+def _is_physical_cluster(c: SensorCluster) -> bool:
+    """Distinguish physical ESP32 hardware nodes from Isaac Sim virtual clusters."""
+    cid = str(getattr(c, "cluster_id", "") or "").upper()
+    return cid.startswith("ESP32") or cid.startswith("PHYS")
+
+
 class ClusterEncoder(nn.Module):
     """Encodes per-cluster thermal, HuskyLens, mmWave, and room-local pose features."""
 
@@ -119,11 +125,6 @@ class MultiClusterRoomNet(nn.Module):
     def _build_dynamic_grid(
         self, B: int, H: int, W: int, res: float, device: torch.device
     ) -> Tuple[torch.Tensor, torch.Tensor]:
-        """
-        Build a room-centered query grid spanning:
-          x_local in [-W*res/2, +W*res/2], y_local in [-H*res/2, +H*res/2]
-        Normalized coordinates (gx_norm, gy_norm) span [-1.0, +1.0].
-        """
         half_h_m = (H * res) / 2.0
         half_w_m = (W * res) / 2.0
 
@@ -157,7 +158,6 @@ class MultiClusterRoomNet(nn.Module):
         query_in, cell_xy_m = self._build_dynamic_grid(B, grid_h, grid_w, resolution, device)
         grid_q = self.grid_query_net(query_in)
 
-        # Recover room-local sensor positions in meters for geometric FOV attention masking
         cluster_xy_m = pose[:, :, 0:2] * 10.0
         sin_yaw = pose[:, :, 3]
         cos_yaw = pose[:, :, 4]
@@ -201,7 +201,6 @@ class MultiClusterRoomNet(nn.Module):
         occ_prob = torch.sigmoid(decoded[:, 0, :, :])
         temp_heatmap = 24.0 + F.relu(decoded[:, 1, :, :])
 
-        # Multiply density by occ_prob to act as a strict spatial noise gate
         density_map = F.relu(decoded[:, 2, :, :]) * occ_prob
         pred_count = density_map.sum(dim=(1, 2))
 
@@ -216,12 +215,11 @@ class MultiClusterRoomNet(nn.Module):
 def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
     """
     Extract normalized sensor tensors for a Room.
-    Cluster positions stored in building-centered meters are translated into
-    room-centered meters by subtracting (room.center_x, room.center_y).
+    Applies physical hardware corrections (horizontal thermal flip, NMS + thermal gating,
+    compass-to-math yaw) only to physical ESP32 clusters, leaving Isaac Sim tensors native.
     """
     clusters = list(room.clusters.values())
     if not clusters:
-        # Return a single dummy asleep cluster so forward() runs safely even before sensors register
         return {
             "thermal": torch.zeros((1, 1, 1, 24, 32), dtype=torch.float32),
             "husky": torch.zeros((1, 1, MAX_HUSKY_BOXES, 5), dtype=torch.float32),
@@ -233,13 +231,14 @@ def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
     thermal_list, husky_list, mmwave_list, pose_list, awake_list = [], [], [], [], []
 
     for c in clusters:
+        is_physical = _is_physical_cluster(c)
         data = c.raw_telemetry or {}
         is_awake = bool(c.awake and data.get("awake", False))
         awake_list.append(is_awake)
 
         readings = data.get("readings", data)
 
-        # Thermal grid (aligned with Train.py scaling: (T - 20.0) / 20.0)
+        # 1. Thermal grid (only horizontally flip physical MLX90640 hardware)
         t_raw = readings.get("thermal", [])
         if isinstance(t_raw, dict):
             t_flat = t_raw.get("values", t_raw.get("pixels_c", []))
@@ -248,53 +247,100 @@ def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
 
         if len(t_flat) == 768 and is_awake:
             t_arr = np.nan_to_num(np.array(t_flat, dtype=np.float32), nan=22.0)
-            t_grid = (t_arr.reshape(1, 24, 32) - 20.0) / 20.0
+            t_c_2d = np.fliplr(t_arr.reshape(24, 32)).copy() if is_physical else t_arr.reshape(24, 32)
+            t_grid = (t_c_2d[np.newaxis, :, :] - 20.0) / 20.0
         else:
+            t_c_2d = None
             t_grid = np.zeros((1, 24, 32), dtype=np.float32)
         thermal_list.append(t_grid)
 
-       # HuskyLens bounding boxes in normalized 320x240 image coordinates (thermal-gated)
-        boxes = readings.get("husky", {}).get("boxes", []) if is_awake else []
+        # 2. HuskyLens bounding boxes
+        raw_boxes = readings.get("husky", {}).get("boxes", []) if is_awake else []
         h_tensor = np.zeros((MAX_HUSKY_BOXES, 5), dtype=np.float32)
-        t_c_2d = t_arr.reshape(24, 32) if (len(t_flat) == 768 and is_awake) else None
 
-        valid_idx = 0
-        for b in boxes:
-            if valid_idx >= MAX_HUSKY_BOXES:
-                break
+        if is_physical:
+            ambient_c = float(np.median(t_c_2d)) if t_c_2d is not None else 24.5
+            box_warm_thresh = max(27.5, ambient_c + 3.0)
 
-            # Optional: drop non-person HuskyLens class IDs (15 = Person, 1 = custom learned ID)
-            box_id = b.get("id")
-            if box_id is not None and box_id not in (1, 15):
-                continue
+            parsed_boxes = []
+            for b in raw_boxes:
+                box_id = b.get("id")
+                if box_id is not None and box_id not in (1, 15):
+                    continue
+                x = float(b.get("x", b.get("xCenter", 160.0))) / 320.0
+                y = float(b.get("y", b.get("yCenter", 120.0))) / 240.0
+                w = float(b.get("w", b.get("width", 0.0))) / 320.0
+                h = float(b.get("h", b.get("height", 0.0))) / 240.0
+                if w <= 0.02 or h <= 0.02:
+                    continue
+                parsed_boxes.append((x, y, w, h))
 
-            x = float(b.get("x", b.get("xCenter", 160.0))) / 320.0
-            y = float(b.get("y", b.get("yCenter", 120.0))) / 240.0
-            w = float(b.get("w", b.get("width", 0.0))) / 320.0
-            h = float(b.get("h", b.get("height", 0.0))) / 240.0
+            parsed_boxes.sort(key=lambda b: b[2] * b[3], reverse=True)
 
-            # Thermal gate: project HuskyLens box center onto the 32x24 MLX90640 grid
-            if t_c_2d is not None:
-                angle_x = (x - 0.5) * c.husky_fov_h
-                angle_y = (y - 0.5) * c.husky_fov_v
-                tx = int(np.clip((angle_x / c.mlx_fov_h + 0.5) * 32, 0, 31))
-                ty = int(np.clip((angle_y / c.mlx_fov_v + 0.5) * 24, 0, 23))
-                patch = t_c_2d[max(0, ty - 2) : min(24, ty + 3), max(0, tx - 2) : min(32, tx + 3)]
-                if float(patch.max()) < 29.5:
-                    continue  # Cold object (chair/furniture) -> exclude from tensor
+            accepted_boxes = []
+            valid_idx = 0
+            for x, y, w, h in parsed_boxes:
+                if valid_idx >= MAX_HUSKY_BOXES:
+                    break
 
-            h_tensor[valid_idx] = [x, y, w, h, 1.0]
-            valid_idx += 1
+                # Suppress overlapping fragment boxes
+                x1, y1, x2, y2 = x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0
+                is_dup = False
+                for ax, ay, aw, ah in accepted_boxes:
+                    ax1, ay1, ax2, ay2 = ax - aw / 2.0, ay - ah / 2.0, ax + aw / 2.0, ay + ah / 2.0
+                    inter_w = max(0.0, min(x2, ax2) - max(x1, ax1))
+                    inter_h = max(0.0, min(y2, ay2) - max(y1, ay1))
+                    inter_area = inter_w * inter_h
+                    min_area = min(w * h, aw * ah)
+                    if min_area > 0 and (inter_area / min_area) > 0.25:
+                        is_dup = True
+                        break
+                if is_dup:
+                    continue
+
+                # Full-box thermal gate with far-range relaxation
+                if t_c_2d is not None:
+                    tx1 = int(np.clip(((x1 - 0.5) * c.husky_fov_h / c.mlx_fov_h + 0.5) * 32, 0, 31))
+                    tx2 = int(np.clip(((x2 - 0.5) * c.husky_fov_h / c.mlx_fov_h + 0.5) * 32, 0, 31))
+                    ty1 = int(np.clip(((y1 - 0.5) * c.husky_fov_v / c.mlx_fov_v + 0.5) * 24, 0, 23))
+                    ty2 = int(np.clip(((y2 - 0.5) * c.husky_fov_v / c.mlx_fov_v + 0.5) * 24, 0, 23))
+
+                    patch = t_c_2d[
+                        max(0, min(ty1, ty2) - 2) : min(24, max(ty1, ty2) + 3),
+                        max(0, min(tx1, tx2) - 2) : min(32, max(tx1, tx2) + 3),
+                    ]
+                    peak_tx = int(np.argmax(t_c_2d) % 32)
+                    mapped_tx = int((tx1 + tx2) // 2)
+                    patch_max = float(patch.max()) if patch.size > 0 else 0.0
+                    req_thresh = max(26.0, ambient_c + 1.5) if h < 0.45 else box_warm_thresh
+                    print(
+                        f"[Align Debug] id={c.cluster_id} husky_x={x:.2f} -> mapped_tx={mapped_tx} "
+                        f"| thermal_peak_tx={peak_tx} | patch_max={patch_max:.1f}C (req={req_thresh:.1f}C)"
+                    )
+                    if patch.size == 0 or patch_max < req_thresh:
+                        continue
+
+                accepted_boxes.append((x, y, w, h))
+                h_tensor[valid_idx] = [x, y, w, h, 1.0]
+                valid_idx += 1
+        else:
+            # Isaac Sim: pass synthetic bounding boxes directly to match training distribution
+            for idx, b in enumerate(raw_boxes[:MAX_HUSKY_BOXES]):
+                x = float(b.get("x", b.get("xCenter", 160.0))) / 320.0
+                y = float(b.get("y", b.get("yCenter", 120.0))) / 240.0
+                w = float(b.get("w", b.get("width", 0.0))) / 320.0
+                h = float(b.get("h", b.get("height", 0.0))) / 240.0
+                h_tensor[idx] = [x, y, w, h, 1.0]
 
         husky_list.append(h_tensor)
 
-        # mmWave radar summary vector
+        # 3. mmWave radar summary vector
         mm = readings.get("mmwave", {}) if is_awake else {}
         motion = bool(mm.get("motion", False))
         raw_range = float(mm.get("range_m", mm.get("range", 0.0)))
         raw_energy = float(mm.get("energy", 0.0))
-        if motion and raw_range <= 0.05:
-            raw_range = 2.5    # Nominal mid-room range when physical C4001 omits distance
+        if is_physical and motion and raw_range <= 0.05:
+            raw_range = 2.5
             raw_energy = max(raw_energy, 500.0)
 
         r_val = raw_range / MAX_RADAR_RANGE_M
@@ -309,10 +355,11 @@ def extract_room_tensors(room: Room) -> Dict[str, torch.Tensor]:
         )
         mmwave_list.append(m_vec)
 
-        # Translate building-centered sensor coordinates into room-centered meters
+        # 4. Pose vector (SQLite stores compass yaw for both physical and simulated clusters)
         local_x = c.x_offset - room.center_x
         local_y = c.y_offset - room.center_y
-        yaw_rad = math.radians(c.yaw_deg)
+        yaw_deg = (90.0 - c.yaw_deg) % 360.0
+        yaw_rad = math.radians(yaw_deg)
         pitch_rad = math.radians(c.pitch_deg)
         p_vec = np.array(
             [
@@ -348,10 +395,6 @@ def build_ground_truth_grids(
     origin_x: float = 0.0,
     origin_y: float = 0.0,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """
-    Build room-centered ground-truth occupancy, temperature, density, and count targets.
-    origin_x and origin_y represent the room's (center_x, center_y) in building coordinates.
-    """
     grid_w = max(1, int(np.ceil(width_x / res)))
     grid_h = max(1, int(np.ceil(length_y / res)))
     occ_grid = np.zeros((grid_h, grid_w), dtype=np.float32)
@@ -365,7 +408,6 @@ def build_ground_truth_grids(
 
     humans = gt_dict.get("humans", [])
     for person in humans:
-        # Convert building-frame human coordinates into room-centered meters
         px = float(person.get("x", 0.0)) - origin_x
         py = float(person.get("y", 0.0)) - origin_y
 
@@ -408,7 +450,10 @@ def compute_multitask_loss(
 
 @torch.no_grad()
 def ml_update_room_state(
-    room: Room, model: MultiClusterRoomNet, prob_threshold: float = 0.11
+    room: Room,
+    model: MultiClusterRoomNet,
+    prob_threshold: float = 0.11,
+    physical_prob_threshold: float = 0.35,
 ) -> Dict:
     """
     Run inference for a room and return unnormalized detections and intrusions
@@ -418,15 +463,29 @@ def ml_update_room_state(
     device = next(model.parameters()).device
     batch = extract_room_tensors(room)
 
+    clusters = list(room.clusters.values())
+    has_physical = any(_is_physical_cluster(cl) for cl in clusters)
+    active_thresh = physical_prob_threshold if has_physical else prob_threshold
+
     t_raw_c = batch["thermal"] * 20.0 + 20.0
     h_count = int((batch["husky"][..., 4] > 0).sum().item())
-    # print(
-    #     f"[Tensor Debug] awake={batch['awake_mask'][0].tolist()} | "
-    #     f"thermal_max={t_raw_c.max().item():.1f}C | "
-    #     f"husky_boxes={h_count} | "
-    #     f"mmwave={batch['mmwave'][0].tolist()} | "
-    #     f"pose_xy_m={(batch['pose'][0, :, 0:2] * 10.0).tolist()}"
-    # )
+    c_ids = [cl.cluster_id for cl in clusters]
+    c_phys = [_is_physical_cluster(cl) for cl in clusters]
+    c_yaws = [round(float(cl.yaw_deg), 1) for cl in clusters]
+    raw_husky_counts = [
+        len((cl.raw_telemetry or {}).get("readings", cl.raw_telemetry or {}).get("husky", {}).get("boxes", []))
+        for cl in clusters
+    ]
+    print(
+        f"[Tensor Debug] room={room.name} ids={c_ids} phys={c_phys} yaws={c_yaws} | "
+        f"awake={batch['awake_mask'][0].tolist()} | "
+        f"thermal_max={t_raw_c.max().item():.1f}C | "
+        f"raw_husky={raw_husky_counts} tensor_husky={h_count} | "
+        f"mmwave={batch['mmwave'][0].tolist()} | "
+        f"pose_xy_m={(batch['pose'][0, :, 0:2] * 10.0).tolist()}"
+    )
+    print(f"[Pose Debug] pose[0]={np.round(batch['pose'][0].numpy(), 3).tolist()}")
+    print(f"[Husky Debug] husky[0,0,:2]={np.round(batch['husky'][0, 0, :2].numpy(), 4).tolist()}")
 
     outputs = model(
         thermal=batch["thermal"].to(device),
@@ -446,7 +505,7 @@ def ml_update_room_state(
     max_prob = float(prob_tensor.max().item())
 
     local_max = F.max_pool2d(prob_tensor, kernel_size=3, stride=1, padding=1)
-    is_peak = (prob_tensor == local_max) & (prob_tensor >= prob_threshold)
+    is_peak = (prob_tensor == local_max) & (prob_tensor >= active_thresh)
     peak_y, peak_x = torch.where(is_peak[0, 0])
 
     half_w_m = (room.grid_w * room.resolution) / 2.0
@@ -474,50 +533,160 @@ def ml_update_room_state(
                     }
                 )
 
-    # Gate density_map by prob_threshold so diffuse background noise does not inflate count
-    gated_density = outputs["density_map"][0] * (outputs["occ_prob"][0] >= prob_threshold).float()
+    gated_density = outputs["density_map"][0] * (outputs["occ_prob"][0] >= active_thresh).float()
     gated_count = float(gated_density.sum().item())
-    discrete_count = max(len(detected_humans), int(round(gated_count))) if detected_humans else 0
 
-    # print(
-    #     f"[ML Debug] room={room.name} max_prob={max_prob:.3f} "
-    #     f"peaks={len(detected_humans)} gated_count={gated_count:.2f}"
-    # )
+    print(
+        f"[ML Debug] room={room.name} mode={'PHYS' if has_physical else 'SIM'} "
+        f"thresh={active_thresh} max_prob={max_prob:.3f} "
+        f"peaks={len(detected_humans)} gated_count={gated_count:.2f}"
+    )
 
-    #Fallback
-    # 1. Build thermal-gated HuskyLens projections (already filtered in extract_room_tensors)
-    c = next((cl for cl in room.clusters.values() if cl.awake), None)
-    husky_humans = []
-    if c is not None:
-        h_boxes_tensor = batch["husky"][0, 0]  # [x_norm, y_norm, w, h, valid]
-        for i in range(h_boxes_tensor.shape[0]):
-            if h_boxes_tensor[i, 4] > 0:
-                x_norm = float(h_boxes_tensor[i, 0].item())
-                angle_offset_deg = (0.5 - x_norm) * c.husky_fov_h
-                ray_rad = math.radians(c.yaw_deg + angle_offset_deg)
-                px = round(c.x_offset + 2.5 * math.cos(ray_rad), 3)
-                py = round(c.y_offset + 2.5 * math.sin(ray_rad), 3)
-                husky_humans.append({"x": px, "y": py, "confidence": round(max_prob, 3)})
+    if has_physical:
+        # Physical hardware fallback & phantom-peak suppression
+        c = next((cl for cl in clusters if cl.awake and _is_physical_cluster(cl)), None)
+        husky_humans = []
+        t_has_warm_human = False
 
-    # Use HuskyLens detections whenever they see more warm people than ML peaks
-    if len(husky_humans) > len(detected_humans):
-        detected_humans = husky_humans
+        if c is not None:
+            c_idx = clusters.index(c)
+            t_grid_c = (batch["thermal"][0, c_idx, 0].cpu().numpy() * 20.0) + 20.0
+            ambient_c = float(np.median(t_grid_c))
+            t_has_warm_human = float(t_grid_c.max()) >= max(29.0, ambient_c + 4.0)
 
-    # 2. Still-person thermal fallback (when mmWave motion=False and HuskyLens drops the box)
-    if not detected_humans and c is not None:
-        t_grid_c = (batch["thermal"][0, 0, 0].cpu().numpy() * 20.0) + 20.0
-        ambient_c = float(np.median(t_grid_c))
-        if float(t_grid_c.max()) >= max(30.5, ambient_c + 4.5):
-            # Project toward the hottest thermal pixel
+            h_boxes_tensor = batch["husky"][0, c_idx]
+            math_yaw_deg = (90.0 - c.yaw_deg) % 360.0
+            for i in range(h_boxes_tensor.shape[0]):
+                if h_boxes_tensor[i, 4] > 0:
+                    x_norm = float(h_boxes_tensor[i, 0].item())
+                    h_norm = float(h_boxes_tensor[i, 3].item())
+                    angle_offset_deg = (0.5 - x_norm) * c.husky_fov_h
+                    ray_rad = math.radians(math_yaw_deg + angle_offset_deg)
+                    est_dist = float(np.clip(2.05 / max(h_norm, 0.20), 0.8, 8.5))
+                    px = round(c.x_offset + est_dist * math.cos(ray_rad), 3)
+                    py = round(c.y_offset + est_dist * math.sin(ray_rad), 3)
+                    husky_humans.append({"x": px, "y": py, "confidence": round(max_prob, 3)})
+
+        if husky_humans:
+            detected_humans = husky_humans
+        elif not t_has_warm_human:
+            detected_humans = []
+        elif not detected_humans and c is not None:
             peak_idx = int(np.argmax(t_grid_c))
             ty, tx = divmod(peak_idx, 32)
+            math_yaw_deg = (90.0 - c.yaw_deg) % 360.0
             angle_offset_deg = (0.5 - (tx + 0.5) / 32.0) * c.mlx_fov_h
-            ray_rad = math.radians(c.yaw_deg + angle_offset_deg)
+            ray_rad = math.radians(math_yaw_deg + angle_offset_deg)
             px = round(c.x_offset + 2.5 * math.cos(ray_rad), 3)
             py = round(c.y_offset + 2.5 * math.sin(ray_rad), 3)
             detected_humans.append({"x": px, "y": py, "confidence": round(max_prob, 3)})
 
-    discrete_count = max(len(detected_humans), int(round(gated_count))) if detected_humans else 0
+        discrete_count = len(detected_humans)
+    else:
+        # Isaac Sim: use ML peaks if confident, otherwise fuse HuskyLens rays across all awake clusters
+        if not detected_humans:
+            raw_pts = []
+            half_w_m = (room.grid_w * room.resolution) / 2.0
+            half_h_m = (room.grid_h * room.resolution) / 2.0
+            min_x, max_x = room.center_x - half_w_m, room.center_x + half_w_m
+            min_y, max_y = room.center_y - half_h_m, room.center_y + half_h_m
+
+            for c_idx, cl in enumerate(clusters):
+                if not batch["awake_mask"][0, c_idx]:
+                    continue
+                h_boxes_tensor = batch["husky"][0, c_idx]
+                math_yaw_deg = (90.0 - cl.yaw_deg) % 360.0
+
+                for i in range(h_boxes_tensor.shape[0]):
+                    if h_boxes_tensor[i, 4] > 0:
+                        x_norm = float(h_boxes_tensor[i, 0].item())
+                        y_norm = float(h_boxes_tensor[i, 1].item())
+                        h_norm = float(h_boxes_tensor[i, 3].item())
+
+                        angle_offset_deg = (0.5 - x_norm) * cl.husky_fov_h
+                        ray_rad = math.radians(math_yaw_deg + angle_offset_deg)
+
+                        # Project bottom of bounding box onto the floor (z = 0) using height & pitch
+                        y_bot = min(0.98, y_norm + h_norm / 2.0)
+                        elev_deg = cl.pitch_deg + (0.5 - y_bot) * cl.husky_fov_v
+                        if elev_deg < -5.0 and cl.z_offset > 0.3:
+                            horiz_dist = float(np.clip(cl.z_offset / math.tan(math.radians(-elev_deg)), 0.5, 9.5))
+                        else:
+                            slant_dist = float(np.clip(1.0 / max(h_norm, 0.10), 0.8, 9.5))
+                            dz = max(0.0, cl.z_offset - 0.9)
+                            horiz_dist = math.sqrt(max(0.25, slant_dist**2 - dz**2))
+
+                        px = float(np.clip(cl.x_offset + horiz_dist * math.cos(ray_rad), min_x, max_x))
+                        py = float(np.clip(cl.y_offset + horiz_dist * math.sin(ray_rad), min_y, max_y))
+                        raw_pts.append((px, py))
+
+            # Use mmWave radar target count as the exact cluster target (4 in Room A, 2 in Room B)
+            radar_targets = [
+                int(round(float(batch["mmwave"][0, idx, 3].item()) * MAX_RADAR_TARGETS))
+                for idx in range(len(clusters))
+                if batch["awake_mask"][0, idx]
+            ]
+            target_k = max(radar_targets) if radar_targets else 0
+
+            groups = [[pt] for pt in raw_pts]
+            if target_k > 0:
+                # Merge closest pairs until exactly target_k groups remain (prevents both over- and under-counting)
+                while len(groups) > target_k:
+                    best_pair = (0, 1)
+                    best_d = float("inf")
+                    for i in range(len(groups)):
+                        gx_i = sum(p[0] for p in groups[i]) / len(groups[i])
+                        gy_i = sum(p[1] for p in groups[i]) / len(groups[i])
+                        for j in range(i + 1, len(groups)):
+                            gx_j = sum(p[0] for p in groups[j]) / len(groups[j])
+                            gy_j = sum(p[1] for p in groups[j]) / len(groups[j])
+                            d = math.hypot(gx_i - gx_j, gy_i - gy_j)
+                            if d < best_d:
+                                best_d = d
+                                best_pair = (i, j)
+                    i, j = best_pair
+                    groups[i].extend(groups[j])
+                    groups.pop(j)
+            else:
+                # Fallback distance merge if radar reports 0
+                while len(groups) > 1:
+                    best_pair = None
+                    best_d = 1.5
+                    for i in range(len(groups)):
+                        gx_i = sum(p[0] for p in groups[i]) / len(groups[i])
+                        gy_i = sum(p[1] for p in groups[i]) / len(groups[i])
+                        for j in range(i + 1, len(groups)):
+                            gx_j = sum(p[0] for p in groups[j]) / len(groups[j])
+                            gy_j = sum(p[1] for p in groups[j]) / len(groups[j])
+                            d = math.hypot(gx_i - gx_j, gy_i - gy_j)
+                            if d < best_d:
+                                best_d = d
+                                best_pair = (i, j)
+                    if best_pair is None:
+                        break
+                    i, j = best_pair
+                    groups[i].extend(groups[j])
+                    groups.pop(j)
+
+            for group in groups:
+                fx = round(sum(p[0] for p in group) / len(group), 3)
+                fy = round(sum(p[1] for p in group) / len(group), 3)
+                conf = round(max(max_prob, 0.5), 3)
+                detected_humans.append({"x": fx, "y": fy, "confidence": conf})
+
+                for zone in room.restricted_zones:
+                    if zone.contains(fx, fy):
+                        ml_intrusions.append(
+                            {
+                                "zone_id": zone.zone_id,
+                                "zone_name": zone.name,
+                                "confirmed_human": True,
+                                "target_xy": {"x": fx, "y": fy},
+                                "confidence": conf,
+                            }
+                        )
+
+        discrete_count = len(detected_humans)
 
     return {
         "predicted_occupancy_count": round(gated_count, 2),
