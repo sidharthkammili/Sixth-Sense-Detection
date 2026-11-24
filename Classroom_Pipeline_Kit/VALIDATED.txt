@@ -1,0 +1,17 @@
+VALIDATION PERFORMED
+====================
+
+Tested against a disposable copy of the uploaded Sixth-Sense-Detection repo:
+- backend patch script applied successfully
+- local isolated Node server started
+- fresh POST /api/setup created account + first building
+- building PATCH updated physical width/length correctly
+- 2 rooms created
+- 6 clusters created with thermal/mmWave/Husky world-coordinate sensor poses
+- GET state showed correct room/cluster/sensor persistence
+- streamer posted frames 00000, 00002, 00004 for all 6 clusters with HTTP 201
+- official website root returned HTTP 200
+- app_2.py health and /classroom page returned HTTP 200
+
+Important repo observation:
+The uploaded repo's `npm run build` currently fails because backend/src/dashboard.ts imports contract exports that are not present in common/contracts. This is pre-existing repo drift. The kit intentionally runs the already-present backend/dist build and patches the required dist files directly, so DO NOT run `npm run build` just to use this kit.
