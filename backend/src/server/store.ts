@@ -55,7 +55,9 @@ export function openStore(directory: string) {
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       plan BLOB,
-      plan_type TEXT
+      plan_type TEXT,
+      width FLOAT NOT NULL,
+      length FLOAT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS rooms (
@@ -67,8 +69,13 @@ export function openStore(directory: string) {
       x REAL NOT NULL,
       y REAL NOT NULL,
       width REAL NOT NULL,
+      length REAL NOT NULL,
       height REAL NOT NULL
     );
+
+    CREATE INDEX IF NOT EXISTS
+      idx_rooms_building
+    ON rooms(building_id);
 
     -- Physical hardware clusters
     CREATE TABLE IF NOT EXISTS clusters (
@@ -218,6 +225,7 @@ export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
       x,
       y,
       width,
+      length,
       height
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
@@ -472,6 +480,17 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
 
   // Generate an alert if occupancy is detected in a
   // restricted room and the reading represents a new event.
+  
+  //* before adding an alert, query for an existing open alert
+  const openAlert = db.prepare(`
+    SELECT 1
+    FROM alerts
+    WHERE room_id = ?
+      AND source = ?
+      AND acknowledged_at IS NULL
+    LIMIT 1
+  `).get(r.room_id, r.source);
+
   if (
     isNewer &&
     room.restricted &&
@@ -480,7 +499,7 @@ export function insertReading(db: DatabaseSync, r: SensorReading) {
       !previous ||
       !previous.present ||
       r.event_type === 'entry'
-    )
+    ) && !openAlert // check for an open alert before adding a new one
   ) {
     db.prepare(`
       INSERT INTO alerts (
@@ -545,8 +564,10 @@ export function createInitialSetup(
         id,
         name,
         plan,
-        plan_type
-      ) VALUES (?, ?, NULL, NULL)
+        plan_type,
+        width,
+        length
+      ) VALUES (?, ?, NULL, NULL, 50, 50)
     `).run(
       buildingId,
       buildingName.trim()

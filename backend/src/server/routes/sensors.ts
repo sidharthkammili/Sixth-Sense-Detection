@@ -80,6 +80,10 @@ interface EnrichedSensorRow extends SensorRow {
     role: BuildingRole
 }
 
+function checkSensorFitsFloorplan(x: number, y: number){
+    return true;
+}
+
 
 
 // Find a room the user can access and verify they can edit it.
@@ -263,6 +267,23 @@ router.patch('/sensors/:id', authenticate, (req: Request<{ id: string }, Sensors
                 sensor.id
             );
         }
+
+        //TODO Replace with call to database getting building dimensions
+        
+
+        const buildingLimits = {min_x: -999, max_x: 999, min_y: -999, max_y:999};
+
+        if (body['x'] !== undefined){
+            if (buildingLimits['min_x'] < body['x'] || buildingLimits['max_x'] > body['x']){
+                throw new HttpError(409, "Sensor outside building");
+            }
+        }
+        
+        if (body['y'] !== undefined){
+            if (buildingLimits['min_y'] < body['y'] || buildingLimits['max_y'] > body['y']){
+                throw new HttpError(409, "Sensor outside building");
+            }
+        } 
 
         // UPDATE the addressed record; an upsert can create a second sensor
         // without an ID/name when its type or cluster changes.

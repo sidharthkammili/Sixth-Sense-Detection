@@ -8,7 +8,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "build": "npm run build --workspace=@ssd/backend",
+    "build": "npm run build --workspace=@ssd/contracts && npm run build --workspace=@ssd/backend",
     "typecheck": "npm run typecheck --workspace=@ssd/backend",
     "start": "node --env-file-if-exists=.env backend/dist/server/index.js",
     "dev": "npm run dev --workspace=@ssd/backend",
