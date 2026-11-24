@@ -4,7 +4,7 @@ import requests
 from dataclasses import dataclass, asdict
 import json
 
-BACKEND_URL = "http://localhost:8021"
+BACKEND_URL = "http://localhost:8080"
 
 @dataclass
 class RoomConfig:

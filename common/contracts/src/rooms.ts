@@ -32,3 +32,5 @@ export type RoomGetResponse = z.infer<typeof RoomResponseSchema>;
 export const RoomPostResponseSchema = z.object({ room: RoomWithSensorsSchema });
 
 export type RoomPostResponse = z.infer<typeof RoomPostResponseSchema>;
+
+export const RoomPatchResponseSchema = z.object({ saved: z.literal(true) });

@@ -18,26 +18,32 @@ test('cluster responses retain parent room and sensor cluster identities through
   assert.equal(Object.hasOwn(listed.body.clusters[0], 'credential_hash'), false);
 });
 
-test('complete roster edits inherit the path cluster, preserve IDs and move authorized rooms', async t => {
+test('cluster edits preserve IDs, apply shared pose and move authorized rooms', async t => {
   const w = await workspace(t);
   const first = await w.room(), second = await w.room({ name: 'Destination' });
   const created = await w.request('/api/clusters', 'POST', { cluster_identifier: 'roster-wire', room_id: first.id, sensors: [pose('thermal'), pose('husky')] });
   assert.equal(created.status, 201);
   const cluster = created.body, huskyId = cluster.sensors.find(s => s.type === 'husky').id;
   const path = `/api/clusters/${cluster.id}`;
-  let r = await w.request(path, 'PATCH', { sensors: [pose('thermal', 180)] });
+  const config = (type, rotation) => ({ ...pose(type, rotation), cluster_id: cluster.id });
+  assert.equal((await w.request(path, 'PATCH', { sensors: [pose()] })).status, 400);
+  let r = await w.request(path, 'PATCH', { sensors: [config('thermal', 180)] });
   assert.equal(r.status, 200);
   assert.equal(w.db.prepare('SELECT enabled FROM sensors WHERE id=?').get(huskyId).enabled, 0);
-  r = await w.request(path, 'PATCH', { room_id: second.id, sensors: [pose('thermal'), pose('husky')] });
+  r = await w.request(path, 'PATCH', { room_id: second.id, sensors: [config('thermal', 135), config('husky', 135)] });
   assert.equal(r.status, 200);
   assert.equal(r.body.room_id, second.id);
   assert.equal(r.body.sensors.find(s => s.type === 'husky').id, huskyId);
+  assert.ok(r.body.sensors.every(sensor => sensor.rotation === 135 && sensor.z === 0.3 && sensor.pitch === 10));
   assert.ok(ClusterPatchResponseSchema.safeParse(r.body).success);
   // The merged backend intentionally supports room-only PATCH. Keep that policy.
   r = await w.request(path, 'PATCH', { room_id: first.id });
   assert.equal(r.status, 200);
   assert.equal(r.body.sensors.length, 2);
   assert.equal((await w.request(path, 'PATCH', { room_id: 'inaccessible' })).status, 404);
-  assert.equal((await w.request(path, 'PATCH', { sensors: [{ ...pose(), type: 'unsupported' }] })).status, 400);
-  assert.equal((await w.request(path, 'PATCH', { sensors: [pose()] }, { cookie: w.auth.cookie })).status, 403);
+  assert.equal((await w.request(path, 'PATCH', { sensors: [config('unsupported')] })).status, 400);
+  assert.equal((await w.request(path, 'PATCH', { sensors: [config()] }, { cookie: w.auth.cookie })).status, 403);
+  r = await w.request(path, 'PATCH', { sensors: [] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.sensors, []);
 });
