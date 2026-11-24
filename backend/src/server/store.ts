@@ -261,13 +261,13 @@ export function seedBuilding(db: DatabaseSync, buildingId: UUID) {
     x,
     y,
     width,
-    length,
     height,
     initial
   ] of definitions) {
     const roomId = randomUUID();
     const clusterId = randomUUID();
     const sensorId = randomUUID();
+    const height = 3.0;
 
     // Create the room.
     insertRoom.run(

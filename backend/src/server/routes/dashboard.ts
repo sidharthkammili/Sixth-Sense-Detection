@@ -36,6 +36,112 @@ interface floorPlanRow {
   plan_type: 'image/png' | 'image/jpeg';
 }
 
+router.get('/dashboard', (req : Request, res : Response<DashboardResponse>) => {
+    const db = req.app.locals.db;
+    const demoEnabled = req.app.locals.demoEnabled;
+
+    // Validate query parameters 
+    requireValue(req.query.building_id && typeof req.query.building_id === 'string', 'Missing building_id query parameter.');
+
+    // Validate user authentication
+    requireValue(req.user, 'User not authenticated.', 401);
+
+    // Validate source query parameter
+    requireValue(req.query.source && typeof req.query.source === 'string', 'Missing source query parameter.');
+
+    // TODO now we need to use building.role to determine if the user has permission to view the dashboard for this building. If not, return a 403 error.
+    const building = buildingFor(db, req.query.building_id, req.user.id);
+    requireRole(building.role, ['owner', 'admin']);
+
+    const parsedSource = DataSourceSchema.safeParse(req.query.source);
+
+    if (!parsedSource.success) {
+        throw new HttpError(400, 'Invalid source query parameter.');
+    }
+
+    const source = parsedSource.data;
+
+    const rooms = db.prepare(`
+        SELECT * 
+        FROM rooms 
+        WHERE building_id=?`)
+        .all(building.id) as unknown as Room[] | undefined;
+
+
+    requireValue(rooms, 'No rooms found for this building.', 404);
+    
+    const enriched = rooms.map(room => {
+
+        const row = db.prepare(`
+          SELECT *
+          FROM readings
+          WHERE room_id=? AND source=?
+          ORDER BY captured_at DESC,id DESC
+          LIMIT 1
+        `).get(room.id, source);
+
+          const latest = row
+            ? ReadingRowSchema.parse(row)
+            : undefined;
+
+        const heat = db.prepare(`
+            SELECT 
+            COALESCE(SUM(CASE WHEN present THEN duration_seconds ELSE 0 END),0) AS occupied_seconds, 
+            COALESCE(SUM(duration_seconds),0) AS observed_seconds,
+            COALESCE(SUM(CASE WHEN event_type='entry' THEN 1 ELSE 0 END),0) AS entries 
+            FROM readings 
+            WHERE room_id=? AND source=? AND captured_at>=?`
+        ).get(room.id, source, new Date(Date.now() - 86_400_000).toISOString()) as unknown as heatmapRow | undefined;
+
+        requireValue(heat, 'Heatmap data not found.', 404);
+
+        
+
+        const age = latest ? Math.max(0, Math.floor((Date.now() - Date.parse(latest.captured_at)) / 1000)) : null;
+
+
+        return { ...room, restricted: Boolean(room.restricted), latest: latest && age !== null ? { ...latest, present: Boolean(latest.present), positions: JSON.parse(latest.positions), age_seconds: age, stale: age > 60 } : null, heatmap: { occupied_minutes: heat.occupied_seconds / 60, observed_minutes: heat.observed_seconds / 60, occupied_fraction: heat.observed_seconds ? heat.occupied_seconds / heat.observed_seconds : null, entry_events: heat.entries } };
+    })
+    
+
+    const selected = req.query.room_id || rooms[0]?.id || null;
+    if (selected) {
+        requireValue(rooms.some(r => r.id === selected), 'Room not found.', 404)
+    };
+
+    // Does selected need to be a string?
+    requireValue(typeof selected === 'string' || selected === null, 'No rooms found for this building.', 404);
+
+    const history = selected ? db.prepare(`
+        SELECT captured_at,count 
+        FROM readings 
+        WHERE room_id=? 
+        AND source=? 
+        ORDER BY captured_at DESC,id DESC 
+        LIMIT 50000`)
+        .all(selected, source).reverse() as unknown as ReadingHistory[] | undefined : [];
+    
+    const alerts = db.prepare(`
+        SELECT alerts.*,rooms.name AS room_name 
+        FROM alerts 
+        JOIN rooms ON rooms.id=alerts.room_id 
+        WHERE rooms.building_id=? 
+        AND alerts.source=? 
+        ORDER BY detected_at DESC 
+        LIMIT 100`)
+        .all(building.id, source) as unknown as enrichedAlert[] | undefined;
+        
+    requireValue(alerts, 'Alerts not found.', 404);
+
+
+
+    //* validate forcast(history) utilzing a zod validation schema
+    const parsedForecast = ForecastSchema.safeParse(forecast(history));
+    requireValue(parsedForecast.success, 'Invalid forecast data.', 500);
+
+    return res.status(200).json({ building, source: source, rooms: enriched, selected_room_id: selected || null, forecast: parsedForecast.data, alerts, updated_at: Date.now() })
+});
+
 // Get the history for a single room based on id parameter
 router.get('/dashboard/history/:id', (req, res) => {
   const db = req.app.locals.db;
