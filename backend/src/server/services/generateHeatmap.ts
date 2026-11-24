@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { buildingRow } from "./buildingFor.js";
 import { BuildingHeatmapQuery } from "@ssd/contracts";
+import { parseReadingPositions } from './readingPositions.js';
 
 
 type BuildingDimensions = {
@@ -28,57 +29,6 @@ type HeatmapCell = {
   y: number;
   occupancy: number;
 };
-
-type Position = {
-  x: number;
-  y: number;
-};
-
-/**
- * Parse a stored positions JSON string.
- *
- * Supports:
- *   [{ "x": 1.5, "y": 2.0 }]
- *   [[1.5, 2.0]]
- *
- * Coordinates are in meters relative to the building center.
- */
-function parsePositions(value: string): Position[] {
-  const parsed: unknown = JSON.parse(value);
-
-  if (!Array.isArray(parsed)) {
-    throw new Error('Invalid reading positions: expected an array');
-  }
-
-  return parsed.flatMap((entry): Position[] => {
-    if (
-      typeof entry === 'object' &&
-      entry !== null &&
-      !Array.isArray(entry) &&
-      'x' in entry &&
-      'y' in entry &&
-      typeof entry.x === 'number' &&
-      typeof entry.y === 'number' &&
-      Number.isFinite(entry.x) &&
-      Number.isFinite(entry.y)
-    ) {
-      return [{ x: entry.x, y: entry.y }];
-    }
-
-    if (
-      Array.isArray(entry) &&
-      entry.length >= 2 &&
-      typeof entry[0] === 'number' &&
-      typeof entry[1] === 'number' &&
-      Number.isFinite(entry[0]) &&
-      Number.isFinite(entry[1])
-    ) {
-      return [{ x: entry[0], y: entry[1] }];
-    }
-
-    return [];
-  });
-}
 
 /**
  * Generate a building-level occupancy heatmap.
@@ -128,12 +78,12 @@ export function generateBuildingHeatmap(
    * Convert a building-centered position into a grid cell.
    * Positions outside the building are ignored.
    */
-  function cellForPosition(position: Position): {
+  function cellForPosition([worldX, worldY]: [number, number]): {
     x: number;
     y: number;
   } | null {
-    const x = Math.floor(position.x - minX);
-    const y = Math.floor(position.y - minY);
+    const x = Math.floor(worldX - minX);
+    const y = Math.floor(worldY - minY);
 
     if (
       x < 0 ||
@@ -219,7 +169,7 @@ export function generateBuildingHeatmap(
       continue;
     }
 
-    const positions = parsePositions(reading.positions);
+    const positions = parseReadingPositions(reading.positions);
 
     // If count is known, don't assign more recorded positions
     // than the total number of people in the reading.

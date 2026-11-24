@@ -8,7 +8,7 @@ export const SensorsPatchRequestSchema = SensorSchema.omit({ id: true }).partial
     .strict()
     .refine(body => Object.keys(body).length > 0, 'Provide at least one editable sensor field.');
 
-export type SensorsPatchRequest = z.infer<typeof SensorsPatchRequestSchema>;
+export type SensorsPatchRequest = z.input<typeof SensorsPatchRequestSchema>;
 
 export const SensorsPatchResponseSchema = z.object({
     sensor: SensorSchema

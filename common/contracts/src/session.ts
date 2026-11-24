@@ -37,7 +37,7 @@ export const SetupPostRequestSchema = z.object({
     building_name: z.string().optional(),
 });
 
-export type SetupPostRequest = z.infer<typeof SetupPostRequestSchema>;
+export type SetupPostRequest = z.input<typeof SetupPostRequestSchema>;
 
 // Response
 export const SetupPostResponseSchema = z.object({
@@ -57,7 +57,7 @@ export const LoginPostRequestSchema = z.object({
 
 });
 
-export type LoginPostRequest = z.infer<typeof LoginPostRequestSchema>;
+export type LoginPostRequest = z.input<typeof LoginPostRequestSchema>;
 
 
 // Response - same as for Setup
@@ -73,7 +73,7 @@ export const LogoutPostRequestSchema = z.object({
     // ?is there anything that needs to go in here?
 });
 
-export type LogoutPostRequest = z.infer<typeof LogoutPostRequestSchema>;
+export type LogoutPostRequest = z.input<typeof LogoutPostRequestSchema>;
 
 //Response 
 export const LogoutPostResponseSchema = z.object({

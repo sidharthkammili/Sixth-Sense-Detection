@@ -6,6 +6,7 @@ import { ImageMimeTypeSchema } from '@ssd/contracts';
 import type { Api } from './api';
 import { useRemote } from './remote';
 import { BuildingPlan } from './plan';
+import { DeleteAction } from './delete-action';
 import { Feedback, Field, Notice, NumberField, Panel, displayNumber, numberField, stringField, useAction } from './ui';
 
 function BuildingSettings({ api, building, onBuilding }: {
@@ -38,8 +39,8 @@ function BuildingSettings({ api, building, onBuilding }: {
   </Panel>;
 }
 
-function RoomEditor({ api, building, room, onSaved }: {
-  api: Api; building: Building; room?: Room; onSaved: (id: string) => void;
+function RoomEditor({ api, building, room, onSaved, onDeleted }: {
+  api: Api; building: Building; room?: Room; onSaved: (id: string) => void; onDeleted: (id: string) => void;
 }) {
   const action = useAction();
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -81,6 +82,8 @@ function RoomEditor({ api, building, room, onSaved }: {
       <span><strong>Restricted room</strong><small>Occupancy detections can generate a room alert.</small></span></label>
     <Feedback action={action} />
     <button className="button button-primary self-start" disabled={action.busy}>{action.busy ? 'Saving…' : room ? 'Save room' : 'Create room'}</button>
+    {room && <DeleteAction kind="room" name={room.name} disabled={action.busy}
+      onDelete={() => api.deleteRoom(room.id)} onDeleted={() => onDeleted(room.id)} />}
   </form>;
 }
 
@@ -140,14 +143,25 @@ export function Spaces({ api, building, onBuilding }: { api: Api; building: Buil
   const loadRooms = useCallback((signal: AbortSignal) => api.rooms(building.id, signal), [api, building.id]);
   const { data: roomResponse, error, reload } = useRemote(loadRooms);
   const [selectedRoomId, setSelectedRoomId] = useState<string>();
-  const rooms = roomResponse?.rooms ?? [];
+  const [deletedRoomIds, setDeletedRoomIds] = useState<string[]>([]);
+  const [reloadAfterDelete, setReloadAfterDelete] = useState(false);
+  const rooms = roomResponse?.rooms.filter(room => !deletedRoomIds.includes(room.id)) ?? [];
   const selectedRoom = rooms.find(room => room.id === selectedRoomId);
+
+  function handleRoomDeleted(id: string) {
+    setDeletedRoomIds(previous => [...previous, id]);
+    setSelectedRoomId(undefined);
+    setReloadAfterDelete(true);
+    reload();
+  }
 
   return <div className="page-stack">
     <div className="split-layout">
       <Panel title="Building layout" detail={`${displayNumber(building.width)} m wide · ${displayNumber(building.length)} m long`}>
         <BuildingPlan building={building} rooms={rooms} selectedRoomId={selectedRoomId} />
-        {error && <Notice kind="error" retry={reload}>{error}</Notice>}
+        {error && <Notice kind="error" retry={reload}>
+          {reloadAfterDelete && 'Room deleted, but the room list could not refresh. '}{error}
+        </Notice>}
         {!roomResponse && !error && <Notice>Loading rooms…</Notice>}
         {roomResponse && (rooms.length ? <div className="room-selector" aria-label="Select a room">
           {rooms.map(item => <button key={item.id} className="button button-secondary" type="button"
@@ -156,10 +170,14 @@ export function Spaces({ api, building, onBuilding }: { api: Api; building: Buil
       </Panel>
       <Panel title={selectedRoom ? 'Edit room' : 'New room'} detail="Room coordinates are offsets from the building center. All rooms share one floor level."
         action={selectedRoom && <button className="button button-secondary" onClick={() => setSelectedRoomId(undefined)}><Plus size={16} /> New room</button>}>
-        {roomResponse && (selectedRoomId === undefined || selectedRoom) ? <RoomEditor key={selectedRoomId ?? 'new'} api={api} building={building} room={selectedRoom} onSaved={id => {
-          setSelectedRoomId(id);
-          reload();
-        }} /> : <p className="empty">Room configuration will appear when the room list loads.</p>}
+        {roomResponse && (selectedRoomId === undefined || selectedRoom)
+          ? <RoomEditor key={selectedRoomId ?? 'new'} api={api} building={building} room={selectedRoom}
+            onDeleted={handleRoomDeleted} onSaved={id => {
+              setSelectedRoomId(id);
+              setReloadAfterDelete(false);
+              reload();
+            }} />
+          : <p className="empty">Room configuration will appear when the room list loads.</p>}
       </Panel>
     </div>
     <div className="split-layout">

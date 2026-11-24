@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BuildingSchema } from "./buildings.js";
-import { DataSourceSchema } from "./telemetry.js";
+import { DataSourceSchema, SensorReadingSchema } from "./telemetry.js";
 import { RoomSchema } from "./rooms.js";
 import { AlertSchema } from "./alerts.js";
 
@@ -39,7 +39,7 @@ export const BuildingHeatmapQuerySchema = z.object({
   }
 );
 
-export type BuildingHeatmapQuery = z.infer<
+export type BuildingHeatmapQuery = z.input<
   typeof BuildingHeatmapQuerySchema
 >;
 
@@ -78,6 +78,7 @@ export type BuildingHeatmapResponse = z.infer<
 export const ReadingHistorySchema = z.object({
   captured_at: z.iso.datetime(),
   count: z.number().int().nullable(),
+  positions: SensorReadingSchema.shape.positions,
 });
 
 export type ReadingHistory = z.infer<
@@ -159,7 +160,7 @@ export const RoomHistoryQuerySchema = z.object({
   }
 );
 
-export type RoomHistoryQuery = z.infer<
+export type RoomHistoryQuery = z.input<
   typeof RoomHistoryQuerySchema
 >;
 
@@ -191,7 +192,7 @@ export const RoomHistoryParamsSchema = z.object({
   id: z.uuid(),
 });
 
-export type RoomHistoryParams = z.infer<
+export type RoomHistoryParams = z.input<
   typeof RoomHistoryParamsSchema
 >;
 
@@ -204,7 +205,7 @@ export const BuildingAlertsQuerySchema = z.object({
   limit: LimitQuerySchema.default(100),
 });
 
-export type BuildingAlertsQuery = z.infer<
+export type BuildingAlertsQuery = z.input<
   typeof BuildingAlertsQuerySchema
 >;
 
@@ -247,7 +248,7 @@ export const DashboardQuerySchema = z.object({
   room_id: z.uuid().optional(),
 });
 
-export type DashboardQuery = z.infer<
+export type DashboardQuery = z.input<
   typeof DashboardQuerySchema
 >;
 
@@ -275,7 +276,7 @@ export const FloorPlanQuerySchema = z.object({
   building_id: z.uuid(),
 });
 
-export type FloorPlanQuery = z.infer<
+export type FloorPlanQuery = z.input<
   typeof FloorPlanQuerySchema
 >;
 
@@ -300,7 +301,7 @@ export const FloorPlanUploadSchema = z.object({
   type: ImageMimeTypeSchema,
 });
 
-export type FloorPlanUpload = z.infer<
+export type FloorPlanUpload = z.input<
   typeof FloorPlanUploadSchema
 >;
 
