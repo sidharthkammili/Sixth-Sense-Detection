@@ -60,7 +60,7 @@ export function openStore(directory: string) {
 
     CREATE TABLE IF NOT EXISTS rooms (
       id TEXT PRIMARY KEY,
-      building_id TEXT NOT NULL REFERENCES buildings(id),
+      building_id TEXT NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
       capacity INTEGER NOT NULL,
       restricted INTEGER NOT NULL DEFAULT 0,
@@ -74,7 +74,7 @@ export function openStore(directory: string) {
     CREATE TABLE IF NOT EXISTS clusters (
       id TEXT PRIMARY KEY,
       cluster_identifier TEXT NOT NULL UNIQUE,
-      room_id TEXT NOT NULL REFERENCES rooms(id)
+      room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE
     );
 
     -- Individual sensors installed on each cluster
@@ -95,7 +95,7 @@ export function openStore(directory: string) {
     -- Raw telemetry snapshots received from clusters
     CREATE TABLE IF NOT EXISTS cluster_telemetry (
       id INTEGER PRIMARY KEY,
-      cluster_id TEXT NOT NULL REFERENCES clusters(id),
+      cluster_id TEXT NOT NULL REFERENCES clusters(id) ON DELETE CASCADE,
       captured_at TEXT NOT NULL,
       received_at TEXT NOT NULL,
       awake INTEGER NOT NULL CHECK (awake IN (0, 1)),
@@ -109,10 +109,10 @@ export function openStore(directory: string) {
     -- Normalized readings and derived events
       CREATE TABLE IF NOT EXISTS readings (
         id INTEGER PRIMARY KEY,
-        cluster_id TEXT REFERENCES clusters(id),
+        cluster_id TEXT REFERENCES clusters(id) ON DELETE SET NULL,
         event_id TEXT NOT NULL,
-        room_id TEXT NOT NULL REFERENCES rooms(id),
-        sensor_id TEXT REFERENCES sensors(id),
+        room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+        sensor_id TEXT REFERENCES sensors(id) ON DELETE SET NULL,
         source TEXT NOT NULL,
         captured_at TEXT NOT NULL,
         received_at TEXT NOT NULL,
@@ -133,7 +133,7 @@ export function openStore(directory: string) {
     -- Alerts
     CREATE TABLE IF NOT EXISTS alerts (
       id TEXT PRIMARY KEY,
-      room_id TEXT NOT NULL REFERENCES rooms(id),
+      room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
       source TEXT NOT NULL,
       detected_at TEXT NOT NULL,
       captured_at TEXT NOT NULL,
