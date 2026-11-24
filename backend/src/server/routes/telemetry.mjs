@@ -207,68 +207,26 @@ const cluster = req.cluster;
         );
     }
 
-    // Optional, explicitly UNCALIBRATED Isaac-simulation occupancy baseline.
-    // Never treat this estimate as the simulated ground truth or physical sensor validation.
-    const estimate = req.body.occupancy_estimate;
-    if (estimate !== undefined) {
-        requireValue(
-            estimate && typeof estimate === 'object' && !Array.isArray(estimate) &&
-            estimate.source === 'isaacsim' &&
-            estimate.method === 'uncalibrated_sensor_baseline' &&
-            Number.isInteger(estimate.count) && estimate.count >= 0 && estimate.count <= 1000,
-            'Invalid Isaac simulation occupancy estimate.', 400
-        );
-    }
-
     const payload = JSON.stringify({
         cluster_id: cluster.cluster_identifier,
-        ...telemetry,
-        ...(estimate === undefined ? {} : { occupancy_estimate: estimate })
+        ...telemetry
     });
 
-    // Atomic raw-packet + normalized reading update.
-    db.exec('BEGIN IMMEDIATE');
-    try {
-        db.prepare(`
-            INSERT INTO cluster_telemetry (
-                cluster_id, captured_at, received_at, awake, payload
-            ) VALUES (?, ?, ?, ?, ?)
-        `).run(
-            cluster.id,
-            telemetry.captured_at,
-            new Date().toISOString(),
-            Number(telemetry.awake),
+    db.prepare(`
+        INSERT INTO cluster_telemetry (
+            cluster_id,
+            captured_at,
+            received_at,
+            awake,
             payload
-        );
-
-        if (estimate !== undefined) {
-            const previous = db.prepare(`
-                SELECT present FROM readings
-                WHERE room_id = ? AND source = 'isaacsim'
-                ORDER BY captured_at DESC, id DESC LIMIT 1
-            `).get(cluster.room_id);
-
-            insertReading(db, {
-                cluster_id: cluster.id,
-                room_id: cluster.room_id,
-                event_id: hash(`isaacsim:${cluster.room_id}:${telemetry.captured_at}`),
-                source: 'isaacsim',
-                captured_at: telemetry.captured_at,
-                present: estimate.count > 0,
-                count: estimate.count,
-                confidence: null,
-                lower_count: null,
-                upper_count: null,
-                positions: [],
-                duration_seconds: 1,
-                event_type: estimate.count > 0 && !previous?.present ? 'entry' : 'reading',
-            });
-        }
-        db.exec('COMMIT');
-    } catch (e) {
-        db.exec('ROLLBACK');
-        throw e;
-    }
+        ) VALUES (?, ?, ?, ?, ?)
+    `).run(
+        cluster.id,
+        telemetry.captured_at,
+        new Date().toISOString(),
+        Number(telemetry.awake),
+        payload
+    );
 
   return res.status(201).json({
       accepted: true  
