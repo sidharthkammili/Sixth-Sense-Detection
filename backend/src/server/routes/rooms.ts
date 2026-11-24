@@ -22,9 +22,9 @@ import { parse } from 'node:path';
 // Room is defined as having all values from the room table
 // enriched room adds the building name and the role of the user in that building
 interface enrichedRoomRow extends Room {
-    building_id: string;
     building_name: string;
     role: BuildingRole;
+    building_id: string;
 }
 
 interface SensorRow {
@@ -269,6 +269,27 @@ router.post('/rooms', (req, res, next) => {
   } catch (error) {
     return next(error);
   }
+});
+
+router.delete('/rooms/:id', (req,res) =>{
+  const db = req.app.locals.db;
+
+  requireValue(req.user, "Not authenticated", 401);
+
+  const room = roomFor(
+    db,
+    req.params.id,
+    req.user.id
+  );
+
+  requireRole(room.role, ['owner', 'admin']);
+
+  db.prepare(`
+    DELETE FROM rooms
+    WHERE id = ?
+    `).run(room.id);
+
+  res.status(204).json();
 });
 
 router.patch('/rooms/:id', (req, res, next) => {

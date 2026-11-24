@@ -381,6 +381,53 @@ router.patch('/clusters/:id', authenticate, (req: Request, res: Response<Cluster
     }
 });
 
+router.delete(
+    '/clusters/:id',
+    authenticate,
+    (req: Request, res: Response, next: NextFunction) => {
+        try {
+            requireValue(
+                req.user,
+                'Not authenticated, please refresh the page.',
+                401
+            );
+
+            const db = req.app.locals.db;
+            const userId = req.user.id;
+
+            const { id: clusterId } = ClusterParamsSchema.parse(req.params);
+
+            // Find the cluster and its associated room.
+            const cluster = db.prepare(`
+                SELECT id, room_id
+                FROM clusters
+                WHERE id = ?
+            `).get(clusterId) as {
+                id: string;
+                room_id: string;
+            } | undefined;
+
+            requireValue(cluster, 'Cluster not found.', 404);
+
+            // Verify the user can manage the cluster's building.
+            getEditableRoom(db, cluster.room_id, userId);
+
+            // Foreign-key constraints handle dependent records.
+            transaction(db, () => {
+                db.prepare(`
+                    DELETE FROM clusters
+                    WHERE id = ?
+                `).run(clusterId);
+            });
+
+            return res.status(204).end();
+
+        } catch (error) {
+            return next(error);
+        }
+    }
+);
+
 router.get('/clusters', authenticate, (req: Request, res: Response<ClustersGetResponse>, next: NextFunction) => {
   const db = req.app.locals.db;
   requireValue(req.user, "Not authenticatied, please refresh the page", 401);
