@@ -52,7 +52,7 @@ router.patch('/buildings/:id', (req, res) => {
             values.push(body[field]);
         }
     }
-    db.prepare(`UPDATE sensors SET ${updates.join(', ')} WHERE id = ?`).run(...values, id);
+    db.prepare(`UPDATE buildings SET ${updates.join(', ')} WHERE id = ?`).run(...values, id);
 
     const updatedBuilding = db.prepare(`
         SELECT
