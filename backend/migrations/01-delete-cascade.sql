@@ -14,6 +14,7 @@ CREATE TABLE rooms_new (
     x REAL NOT NULL,
     y REAL NOT NULL,
     width REAL NOT NULL,
+    length REAL NOT NULL,
     height REAL NOT NULL
 );
 

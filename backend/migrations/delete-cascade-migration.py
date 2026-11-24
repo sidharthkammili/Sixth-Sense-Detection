@@ -1,7 +1,7 @@
 import sqlite3
 
-db_path = "\data\sixth-sense.sqlite"
-sql_file_path = "/backend/migrations/01-delete-cascade.sql"
+db_path = "./data/sixth-sense.sqlite"
+sql_file_path = "backend/migrations/01-delete-cascade.sql"
 
 # Read the entire SQL file
 with open(sql_file_path, "r", encoding="utf-8") as file:
