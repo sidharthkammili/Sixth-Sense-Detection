@@ -34,14 +34,6 @@ Require at least three days for that hour. Use the earliest 80% of days as the e
 
 MAE is measured in people. It is not an accuracy percentage, occupancy probability, or confidence score. More observations do not guarantee monotonically improving performance. The proposed initial “around 50%” accuracy goal needs an agreed definition before it can become an acceptance threshold.
 
-## Requirements to reconcile with the team
-
-- Presence accuracy appears as both 90% and 95% in the proposal. The prototype validation view uses 90% as the baseline target.
-- Detection, processing, and output-display delays have different limits. Agree on the final end-to-end deadlines.
-- Optical cameras are permitted in one proposal section and prohibited in another. Resolve the intended privacy policy before connecting that feed.
-- Define whether predicted “filled” means any presence, expected headcount, or reaching room capacity. This MVP forecasts headcount.
-- Agree on a coverage level and calibration procedure for current count intervals. The dashboard cannot derive these from presence-only measurements.
-
 ## Automated checks in this repository
 
 `npm test` verifies account setup, sessions, CSRF, cross-client isolation, room and sensor persistence, image upload authorization, telemetry authentication, input validation, duplicate suppression, restricted-room transitions and reentry, stale/out-of-order readings, duration aggregation, and linear-regression behavior against known data.
