@@ -13,7 +13,7 @@ Headers: `Content-Type: application/json`, `X-Sensor-Key: <client key>`.
   "event_id": "unique-event-id",
   "room_id": "room-uuid-from-the-editor",
   "sensor_id": "registered-sensor-uuid",
-  "source": "isaac_sim",
+  "source": "isaacsim",
   "captured_at": "2026-10-01T12:00:00Z",
   "present": true,
   "count": 3,
@@ -21,7 +21,7 @@ Headers: `Content-Type: application/json`, `X-Sensor-Key: <client key>`.
   "calibrated": false,
   "lower_count": null,
   "upper_count": null,
-  "positions": [{ "x": 0.4, "y": 0.6 }],
+  "positions": [{ "x": 4, "y": 6 }],
   "duration_seconds": 5,
   "event_type": "entry"
 }
@@ -34,7 +34,7 @@ Use a current timestamp when sending the example. The API rejects timestamps mor
 | `event_id` | Stable ID for this event. Reuse the ID on retries. Unique per client and source. |
 | `room_id` | Persisted room owned by the client associated with the ingestion key. |
 | `sensor_id` | Sensor marker registered to that room. For fused output, register a fused room-estimate marker. |
-| `source` | `physical` or `isaac_sim`. Browser demo events use a separate internal endpoint. |
+| `source` | `physical` or `isaacsim`. Browser demo events use a separate internal endpoint. |
 | `captured_at` | ISO timestamp including a time zone; stored as UTC. Map simulation time into the agreed wall-clock timeline. |
 | `present` | Boolean presence estimate. Must agree with `count` when a count is available. |
 | `count` | Nonnegative integer or `null` for presence-only sensors. Never substitute zero for unknown. |
@@ -72,7 +72,7 @@ Older packets are retained for history but do not replace the latest room snapsh
 | POST | `/api/demo/step` | Advance synthetic readings in the client's selected building. Disabled when demo mode is off. |
 | GET | `/api/health` | Minimal unauthenticated availability response. |
 
-Room geometry uses building-local normalized coordinates: `x`, `y`, `width`, `height` are between 0 and 1; rooms must remain inside the floor plan and be at least 0.05 wide and tall. Room capacity is a positive integer. Sensor coordinates are room-local.
+Room geometry uses building-local normalized coordinates: `x`, `y`, `width`, `height` are values in meters, with offsets being from the building's center; rooms must remain inside the floor plan and not overlap with other rooms. Room capacity is a positive integer. Sensor coordinates are relative to the building.
 
 Current values are classified stale after **60 seconds** from capture. Historical heatmaps describe observed periods rather than claiming continuous coverage. The dashboard exposes observed minutes so later views can show coverage explicitly.
 
@@ -81,7 +81,7 @@ Current values are classified stale after **60 seconds** from capture. Historica
 
 `POST /api/sensors` requires `room_id`, `name`, `type`, `x`, `y`, and `rotation`.
 `PATCH /api/sensors/:id` requires the complete editable pose: `x`, `y`, and `rotation`.
-`x` and `y` are room-local fractions in `[0, 1]`; `rotation` is a finite JSON number in `[0, 360)` degrees. Numeric strings, null, missing rotation, negative values, and 360 or greater return 422. Decimal headings are supported. This is an absolute heading, clockwise from up: 0 up, 90 right, 180 down, 270 left, matching Sensor_Hub yaw on its map.
+`x` and `y` are building-relative offsets in meters, with 0,0 being the building's denter; `rotation` and `pitch` are a finite JSON numbers in `[0, 360)` degrees. Numeric strings, null, missing rotation, negative values, and 360 or greater return 422. Decimal headings are supported. This is an absolute heading, clockwise from up: 0 up, 90 right, 180 down, 270 left, matching Sensor_Hub yaw on its map.
 
 Sensor creation, numerical pose editing, and drag-to-move all send a numeric rotation. Dragging preserves the existing heading. The arrow rotates inside the marker so positioning is unchanged. `GET /api/rooms` includes the saved rotation in each sensor. Existing six-column databases are migrated on startup, retaining all records and assigning existing markers the documented default heading of 0 degrees. This default is a layout value, not a claim of calibrated hardware orientation.
 
